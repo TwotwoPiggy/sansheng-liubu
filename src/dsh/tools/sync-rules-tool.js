@@ -4,6 +4,8 @@ import { RuleSync } from '../../tools/rule-sync.js';
 export function createSyncRulesTool(config) {
   return defineTool({
     name: 'sansheng_sync_rules',
+    role: 'ops',
+    annotations: { readOnlyHint: false, destructiveHint: false },
     description: '自动嗅探工作区中存在的各家 AI IDE 规则文件 (Trae / CatPaw / Qoder / Cursor / Windsurf / Claude)，并智能转译同步至统一的 .sansheng/rules/。',
     permissionTier: 'workspace-write',
     riskLevel: 'medium',

@@ -53,10 +53,14 @@ description: 三省六部 AI 研发工作流：中书需求对齐、门下门禁
   - 🟠 L3改写 (源码修改)：自动执行 + Git保护
   - 🔴 L4高危 (rm -rf/git push -f/删库/越界路径)：强制人工确认
 
-## 跨平台原生工具与 CLI 扩展 (VS Code Copilot + DSH + Antigravity 多模兼容)
-- **VS Code Copilot 原生全套集成**：支持 Custom Agents（`.github/agents/` & `~/.copilot/agents/`：`@sansheng` / `@zhongshu` / `@menxia` / `@shangshu`，内置 Handoffs 一键流转）、Agent Skills（`.github/skills/` & `~/.copilot/skills/`）、Custom Instructions（`.github/copilot-instructions.md` & `.github/instructions/*.instructions.md`）、Prompt Files（`agent: 'agent'`）与标准 `servers` 格式 `.vscode/mcp.json` / `Code/User/mcp.json` / `~/.copilot/mcp-config.json`。
-  - CLI 指令：`sansheng copilot setup [--global-only|--workspace-only]` / `sansheng copilot status [--json]`
-- **Inline & Spill 链式召回**：支持按 ID（`BIZ-YYYYMMDD-xx` / `TASK-xx` / `REQ-xx` / `UAT-xx` / `JOB-xx` / `ARCHIVE`）按需分页展开被 Spill 的上下文与下一跳关联指针（含纵向业务演化链）。
+## 跨平台原生工具与 CLI 扩展 (SuperAgent 原生融合 + 13+ 常见 Agent Harness 双模兼容)
+- **SuperAgent 原生双层联动（渐进式零依赖嗅探）**：
+  - **角色化 MCP 裁剪**：支持 `sansheng mcp --role router|worker|all`（默认 `all` 保持 Antigravity / Claude / Cursor / Windsurf 等 13+ 常见 Harness 零感知兼容；`router` 拦截阻塞操作，`worker` 仅暴露 4 个极简上下文工具）。
+  - **六部工兵隔离 Worktree Ticket 桥接**：`sansheng_dispatch_worker` 自动探测本机 SuperAgent Daemon（`127.0.0.1:3088`），在线时自动携带 `<=300` Token `@biz` 微切片创建隔离 `Ticket`（支持 `headless` / `native-ide` / `remote-byom`）；未安装或离线时 0 报错无感回退本地 `.sansheng/jobs/`。
+  - **门下省 3-Stage 预检 & 多信道百词渲染**：门下省在 SuperAgent Worker `review` 阶段前 0-Token 拦截无授权删改 `@biz`/`@why` 锚点并自动触发 `rework`；飞书等 IM 信道自动启用 `im-compact` 模式（`Intl.Segmenter` 硬限 `<=100` 词 + Spill 召回指针）。
+- **VS Code Copilot 原生全套集成**：支持 Custom Agents（`.github/agents/` & `~/.copilot/agents/`：`@sansheng` / `@zhongshu` / `@menxia` / `@shangshu`，内置 Handoffs 一键流转）、Agent Skills（`.github/skills/` & `~/.copilot/skills/`）、Custom Instructions（`.github/copilot-instructions.md` & `.github/instructions/*.instructions.md`）、Prompt Files（`agent: 'agent'`）与标准 `servers` 格式 `.vscode/mcp.json`（自动识别 SuperAgent Split 工作区并存挂载 `sansheng-liubu` + `sansheng-liubu-worker`）。
+  - CLI 指令：`sansheng copilot setup [--global-only|--workspace-only|--mcp-role auto|split|all]` / `sansheng copilot status [--json]`
+- **双向 Inline & Spill 链式召回**：支持按 ID（`BIZ-YYYYMMDD-xx` / `TASK-xx` / `REQ-xx` / `UAT-xx` / `JOB-xx` / `ALIGN-xx` / `ARCHIVE`）分页展开并与 SuperAgent `trigger/thread/ticket` 双向互指。
   - DSH / MCP 工具：`sansheng_recall`
   - CLI 指令：`sansheng recall <id> [--offset 0] [--limit 2000] [--json]`
 - **业务背景与特殊逻辑双向溯源（两栖零依赖 + Token 护栏）**：永久业务背景档案（`.sansheng/context/BIZ-*.md`）随 Git 留存并支持可配置双写永乐大典；`sansheng map --focus` 与工兵切片自动按需注入生效红线（≤300 Token 硬上限，无关联文件 0 膨胀）与上下游雷区微徽章。

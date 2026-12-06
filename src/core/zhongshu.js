@@ -1,7 +1,43 @@
+import fs from 'fs';
+import path from 'path';
+
 /**
  * 中书省 (Zhongshu) - 掌管起草与需求对齐 (ALIGN 阶段)
- * 职责: 需求原子化提取 [REQ-xx]、微引用锚定质询、提炼边界铁律 [RULE-xx]
+ * 职责: 需求原子化提取 [REQ-xx]、微引用锚定质询、提炼边界铁律 [RULE-xx] 与多信道自适应渲染
  */
+
+const imWordSegmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+export const IM_MAX_WORDS = 100;
+
+/**
+ * 与 universal-superagent 完全同构的 IM 词数计算器 (Intl.Segmenter 'zh' word-like)
+ */
+export function countImWords(text = '') {
+  let count = 0;
+  for (const seg of imWordSegmenter.segment(String(text || ''))) {
+    if (seg.isWordLike) count++;
+  }
+  return count;
+}
+
+/**
+ * 将文本安全裁剪至不超过 maxWords 个词，确保飞书/IM 信道绝不触发 >100 词拒发异常
+ */
+export function fitImWords(text = '', maxWords = IM_MAX_WORDS) {
+  const trimmed = String(text || '').trim();
+  if (countImWords(trimmed) <= maxWords) return trimmed;
+  const budget = Math.max(1, maxWords);
+  let count = 0;
+  let endIdx = 0;
+  for (const seg of imWordSegmenter.segment(trimmed)) {
+    if (seg.isWordLike) {
+      if (count + 1 > budget) break;
+      count++;
+    }
+    endIdx = seg.index + seg.segment.length;
+  }
+  return `${trimmed.slice(0, endIdx).trimEnd()}…`;
+}
 
 export class Zhongshu {
   /**
@@ -114,6 +150,89 @@ ${formattedOptions}`;
     }
 
     return reqs;
+  }
+
+  /**
+   * 多信道自适应渲染质询集：IDE 输出完整四要素，IM 信道执行 Spill 落盘并生成 <=100 词 Q1:/Q2: 澄清短卡
+   */
+  renderChannelQuestions(questions = [], options = {}) {
+    const safeQuestions = Array.isArray(questions) ? questions : [];
+    const rawChannel = String(options.channel || process.env.SUPERAGENT_CHANNEL || 'ide').trim().toLowerCase();
+    const isImCompact = rawChannel === 'im-compact' || rawChannel === 'feishu' || rawChannel === 'im';
+
+    const fullMarkdown = safeQuestions
+      .map((q, idx) => this.formatQuestion({ ...q, id: q?.id ?? idx + 1 }))
+      .join('\n\n');
+
+    if (!isImCompact) {
+      return {
+        channel: 'ide',
+        text: fullMarkdown,
+        wordCount: countImWords(fullMarkdown),
+        spilledId: null,
+        spilledPath: null,
+      };
+    }
+
+    // @biz BIZ-20261205-01 [RULE-03]: IM 信道将完整四要素 Spill 落盘，对外硬限 <= 100 词以兼容 SuperAgent checkedImText
+    let spilledId = options.alignId
+      ? String(options.alignId).trim().toUpperCase()
+      : `ALIGN-${Date.now().toString(36).toUpperCase()}`;
+    let spilledPath = null;
+
+    if (options.cwd) {
+      const alignDir = path.join(options.cwd, '.sansheng', 'align');
+      fs.mkdirSync(alignDir, { recursive: true });
+      const absPath = path.join(alignDir, `${spilledId}.md`);
+      fs.writeFileSync(absPath, `# [${spilledId}] 中书省锚定质询详单\n\n${fullMarkdown}\n`, 'utf-8');
+      spilledPath = path.relative(options.cwd, absPath).replace(/\\/g, '/');
+    }
+
+    const maxWords = Math.min(IM_MAX_WORDS, Math.max(20, options.maxWords ?? IM_MAX_WORDS));
+    const pointerSuffix = `详单: ${spilledId}`;
+    const suffixWords = countImWords(pointerSuffix) + 8; // 预留折叠提示余量
+    const bodyBudget = Math.max(10, maxWords - suffixWords);
+
+    const lines = [];
+    let included = 0;
+
+    for (let i = 0; i < safeQuestions.length; i++) {
+      const q = safeQuestions[i] || {};
+      const qNum = q.id ?? i + 1;
+      const shortTitle = String(q.title || '待拍板').trim().slice(0, 18);
+      const opts = (Array.isArray(q.options) ? q.options : []).slice(0, 3).map((opt, oIdx) => {
+        const rawText = typeof opt === 'string' ? opt : (opt?.text || '');
+        const cleanOpt = rawText.replace(/^\(Recommended\)\s*/i, '').trim().slice(0, 12);
+        const recMark = (typeof opt === 'object' && opt?.recommended) || /^\(Recommended\)/i.test(rawText) ? '*' : '';
+        return `${getOptionLabel(oIdx)}${recMark}:${cleanOpt}`;
+      }).join(' ');
+
+      const candidateLine = `Q${qNum} ${shortTitle}${opts ? ` [${opts}]` : ''}`;
+      const nextBlock = [...lines, candidateLine].join('\n');
+      if (lines.length > 0 && countImWords(nextBlock) > bodyBudget) {
+        break;
+      }
+      lines.push(candidateLine);
+      included++;
+    }
+
+    const omitted = safeQuestions.length - included;
+    const footer = omitted > 0
+      ? `(+${omitted}题见 ${spilledId}，回复如 Q1:A)`
+      : `(${pointerSuffix}，回复如 Q1:A)`;
+
+    const rawCompact = `${lines.join('\n')}\n${footer}`.trim();
+    const fitted = fitImWords(rawCompact, maxWords);
+
+    return {
+      channel: 'im-compact',
+      text: fitted,
+      wordCount: countImWords(fitted),
+      includedCount: included,
+      omittedCount: Math.max(0, omitted),
+      spilledId,
+      spilledPath,
+    };
   }
 }
 

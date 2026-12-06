@@ -10,6 +10,8 @@ import {
 export function createBizTool(config) {
   return defineTool({
     name: 'sansheng_biz',
+    role: 'shared',
+    annotations: { readOnlyHint: false, destructiveHint: false },
     description: '【业务背景档案管理】创建永久业务背景卡 (BIZ-YYYYMMDD-xx)、绑定改动文件/符号/Commit、列出档案、0-Token 重建倒排索引，或审计源码幽灵 @biz 锚点与过期引用。',
     permissionTier: 'workspace-write',
     riskLevel: 'medium',
@@ -91,6 +93,12 @@ export function createBizTool(config) {
         type: 'string',
         required: false,
         description: '外部需求单/工单号（如 JIRA-1234 / 飞书需求链接）',
+      },
+      superagentRefs: {
+        type: 'array',
+        items: { type: 'string' },
+        required: false,
+        description: '关联的 SuperAgent 跨系统指针列表，如 ["thread/feishu:oc_xxx", "ticket/tkt_01", "trigger/trg_01"]',
       },
       fromGit: {
         type: 'boolean',

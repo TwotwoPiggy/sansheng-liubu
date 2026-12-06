@@ -241,6 +241,7 @@ export function resolveSanshengMcpEntry(options = {}) {
   const {
     scope = 'workspace',
     format = 'vscode', // 'vscode' (带 type: 'stdio') | 'portable' (mcp-config.json)
+    role = 'all',
     packageRoot = DEFAULT_PACKAGE_ROOT,
     commandExists = defaultCommandExists,
     customEntry = null,
@@ -272,6 +273,11 @@ export function resolveSanshengMcpEntry(options = {}) {
     // 工作区配置优先保持跨机器可移植，避免硬编码本机绝对路径污染 Git
     command = 'npx';
     args = ['-y', 'sansheng-liubu', 'mcp'];
+  }
+
+  const normalizedRole = String(role || 'all').trim().toLowerCase();
+  if (normalizedRole && normalizedRole !== 'all') {
+    args = [...args, '--role', normalizedRole];
   }
 
   const entry = {
@@ -332,7 +338,13 @@ export function mergeCopilotInstructionsContent(existingContent, templateContent
 /**
  * 无损合并 VS Code 格式 mcp.json（使用顶层 "servers" 并自动迁移旧版 "mcpServers"）
  */
-function mergeVSCodeMcpFile(destMcp, sanshengEntry, { includeCbm = false, dryRun = false } = {}) {
+function mergeVSCodeMcpFile(destMcp, sanshengEntry, {
+  includeCbm = false,
+  mcpRole = 'all',
+  workerEntry = null,
+  hasSuperAgentSplitHint = false,
+  dryRun = false,
+} = {}) {
   let config = {};
   let migratedFromLegacy = false;
 
@@ -363,8 +375,19 @@ function mergeVSCodeMcpFile(destMcp, sanshengEntry, { includeCbm = false, dryRun
     migratedFromLegacy = true;
   }
 
-  // 挂载或刷新 sansheng-liubu MCP Server
-  config.servers['sansheng-liubu'] = sanshengEntry;
+  // @biz BIZ-20261205-01 [RULE-01]: 自动识别 SuperAgent Split 工作区并存注入，普通 Harness 保持单服务零感知
+  const requestedMode = String(mcpRole || 'auto').trim().toLowerCase();
+  const effectiveMode = requestedMode === 'auto'
+    ? ((config.servers['superagent-worker'] || hasSuperAgentSplitHint) ? 'split' : 'all')
+    : requestedMode;
+
+  if (effectiveMode === 'split' && workerEntry) {
+    config.servers['sansheng-liubu'] = sanshengEntry;
+    config.servers['sansheng-liubu-worker'] = workerEntry;
+  } else {
+    config.servers['sansheng-liubu'] = sanshengEntry;
+    delete config.servers['sansheng-liubu-worker'];
+  }
 
   // 若本机已安装 codebase-memory-mcp 且未配置，按需挂载
   if (includeCbm && !config.servers['codebase-memory']) {
@@ -377,7 +400,7 @@ function mergeVSCodeMcpFile(destMcp, sanshengEntry, { includeCbm = false, dryRun
 
   const nextJson = JSON.stringify(config, null, 2) + '\n';
   const res = writeTextIfChanged(destMcp, nextJson, { dryRun });
-  return { ...res, migratedFromLegacy };
+  return { ...res, migratedFromLegacy, effectiveMode };
 }
 
 /**
@@ -654,6 +677,7 @@ export function injectVSCodeEnhancements(cwd = process.cwd(), options = {}) {
     platform = process.platform,
     includeGlobal = true,
     includeGlobalMcp = false,
+    mcpRole = 'auto',
     createMissingUserDir = false,
     commandExists = defaultCommandExists,
     dryRun = false,
@@ -697,17 +721,45 @@ export function injectVSCodeEnhancements(cwd = process.cwd(), options = {}) {
     if (r2.status === 'created' || r2.status === 'updated') promptFilesUpdated.push(r2.path);
   }
 
-  // 5. 无损合并 .vscode/mcp.json（官方 servers + stdio 格式 + 旧格式迁移）
+  // 5. 无损合并 .vscode/mcp.json（官方 servers + stdio 格式 + 旧格式迁移 + SuperAgent Split 自动识别）
   const destMcp = path.join(vscodeDir, 'mcp.json');
+  const requestedMcpRole = String(mcpRole || 'auto').trim().toLowerCase();
+  const hasSuperAgentSplitHint = fs.existsSync(path.join(ghAgentsDir, 'superagent-router.agent.md'));
+  let existingHasSplit = hasSuperAgentSplitHint;
+  if (!existingHasSplit && fs.existsSync(destMcp)) {
+    const preParsed = parseJsonc(fs.readFileSync(destMcp, 'utf-8'));
+    if (preParsed.ok && preParsed.data?.servers?.['superagent-worker']) {
+      existingHasSplit = true;
+    }
+  }
+  const effectiveMcpMode = requestedMcpRole === 'auto'
+    ? (existingHasSplit ? 'split' : 'all')
+    : requestedMcpRole;
+
+  const primaryEntryRole = effectiveMcpMode === 'split' ? 'router' : effectiveMcpMode;
   const workspaceMcpEntry = resolveSanshengMcpEntry({
     scope: 'workspace',
     format: 'vscode',
+    role: primaryEntryRole,
     packageRoot,
     commandExists,
   });
+  const workspaceWorkerEntry = effectiveMcpMode === 'split'
+    ? resolveSanshengMcpEntry({
+        scope: 'workspace',
+        format: 'vscode',
+        role: 'worker',
+        packageRoot,
+        commandExists,
+      })
+    : null;
+
   const cbmInstalled = commandExists('codebase-memory-mcp');
   const mcpResult = mergeVSCodeMcpFile(destMcp, workspaceMcpEntry, {
     includeCbm: cbmInstalled,
+    mcpRole: effectiveMcpMode,
+    workerEntry: workspaceWorkerEntry,
+    hasSuperAgentSplitHint: existingHasSplit,
     dryRun,
   });
   if (mcpResult.status === 'skipped_invalid') {

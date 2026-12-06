@@ -2,6 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { spawn, execSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import {
+  detectSuperAgentEnv,
+  probeSuperAgentDaemon,
+  dispatchTaskToSuperAgent,
+  querySuperAgentTicket,
+  stopSuperAgentTicket,
+  syncTicketCompletionToSansheng,
+} from './superagent-client.js';
 
 /**
  * 统一 Subagent 调度门面 (三省统领六部工兵)
@@ -19,6 +27,8 @@ export class SubagentAdapter {
     };
     this.cwd = options.cwd || process.cwd();
     this.jobsDir = path.join(this.cwd, '.sansheng', 'jobs');
+    this.driver = options.driver || config?.superagent?.driver || 'auto';
+    this.daemonUrl = options.daemonUrl || config?.superagent?.daemonUrl || '';
   }
 
   /**
@@ -332,6 +342,241 @@ export class SubagentAdapter {
       taskId: current.taskId,
       status: 'stopped',
       message: `已成功终止后台工兵 [${current.jobId}]`
+    };
+  }
+
+  /**
+   * 渐进式异步派生工兵：优先嗅探 SuperAgent Daemon 创建隔离 Worktree Ticket，未就绪时 0 报错回退本地 jobs
+   */
+  async startJobAsync(task = {}, options = {}) {
+    const requestedDriver = String(options.driver || this.driver || 'auto').trim().toLowerCase();
+    if (requestedDriver === 'local') {
+      return { ...this.startJob(task, options), backend: 'local' };
+    }
+
+    this.ensureJobsDir();
+    const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const hasExplicitId = Boolean(task.id && String(task.id).trim());
+    const taskId = hasExplicitId
+      ? String(task.id).trim().toUpperCase()
+      : `TASK-AUTO-${suffix.toUpperCase()}`;
+
+    if (hasExplicitId) {
+      const activeJobs = this.listJobs().filter(
+        j => j.taskId === taskId && (j.status === 'running' || j.status === 'retrying')
+      );
+      if (activeJobs.length > 0 && !options.allowDuplicate) {
+        return {
+          started: false,
+          conflict: true,
+          backend: activeJobs[0].backend || 'local',
+          existingJobId: activeJobs[0].jobId,
+          ticketId: activeJobs[0].ticketId || '',
+          taskId,
+          status: activeJobs[0].status,
+          message: `任务 [${taskId}] 已有活跃后台工兵 (${activeJobs[0].jobId}) 正在运行`,
+        };
+      }
+    }
+
+    const envInfo = detectSuperAgentEnv(options.env || process.env);
+    const targetDaemonUrl = options.daemonUrl || this.daemonUrl || envInfo.daemonUrl;
+    const explicitBinding = requestedDriver === 'superagent' || Boolean(options.daemonUrl || this.daemonUrl || envInfo.active);
+
+    const probe = await probeSuperAgentDaemon({
+      cwd: this.cwd,
+      daemonUrl: targetDaemonUrl,
+      env: options.env || process.env,
+      timeoutMs: options.probeTimeoutMs ?? 500,
+      requireWorkspaceMatch: !explicitBinding,
+    });
+
+    if (probe.reachable && probe.eligible) {
+      try {
+        const dispatched = await dispatchTaskToSuperAgent(
+          this.cwd,
+          { ...task, id: taskId },
+          {
+            daemonUrl: probe.daemonUrl,
+            runnerMode: options.runnerMode,
+            harness: options.harness,
+            nodeId: options.nodeId,
+            env: options.env || process.env,
+            timeoutMs: options.timeoutMs ?? 3000,
+          }
+        );
+
+        const safeTaskSlug = taskId.replace(/[^A-Z0-9_-]/gi, '-');
+        const jobId = `JOB-${safeTaskSlug}-${suffix}`;
+        const jobFile = path.join(this.jobsDir, `${jobId}.json`);
+        const logPath = path.join(this.jobsDir, `${jobId}.log`);
+        const now = new Date().toISOString();
+        const workerModel = options.model || this.config.models?.worker_tier || 'superagent-worker';
+
+        fs.writeFileSync(logPath, `[${now}] Dispatched to SuperAgent Ticket: ${dispatched.ticketId}\n\n${dispatched.mandate}\n`, 'utf-8');
+        const jobRecord = {
+          jobId,
+          taskId,
+          taskTitle: task.title || task.name || '单任务执行',
+          backend: 'superagent',
+          ticketId: dispatched.ticketId,
+          triggerId: dispatched.triggerId || '',
+          daemonUrl: probe.daemonUrl,
+          status: 'running',
+          pid: null,
+          model: workerModel,
+          files: Array.isArray(task.files) ? task.files : [],
+          logPath: path.relative(this.cwd, logPath),
+          startedAt: now,
+          updatedAt: now,
+        };
+        fs.writeFileSync(jobFile, JSON.stringify(jobRecord, null, 2), 'utf-8');
+
+        return {
+          started: true,
+          backend: 'superagent',
+          jobId,
+          ticketId: dispatched.ticketId,
+          triggerId: dispatched.triggerId || '',
+          taskId,
+          status: 'running',
+          model: workerModel,
+          logPath: jobRecord.logPath,
+          message: `已通过 SuperAgent 派生隔离 Worktree 工单 [${dispatched.ticketId}] (Job: ${jobId}) 处理任务 [${taskId}]`,
+        };
+      } catch (err) {
+        if (requestedDriver === 'superagent') {
+          return {
+            started: false,
+            backend: 'superagent',
+            taskId,
+            status: 'failed',
+            message: `SuperAgent Ticket 派发失败: ${err.message}`,
+          };
+        }
+        // driver === 'auto' 时静默回退本地进程模式
+      }
+    } else if (requestedDriver === 'superagent') {
+      return {
+        started: false,
+        backend: 'superagent',
+        taskId,
+        status: 'unavailable',
+        message: `SuperAgent Daemon 不可达或未托管当前工作区 (${probe.daemonUrl})`,
+      };
+    }
+
+    const localRes = this.startJob({ ...task, id: taskId }, options);
+    return { ...localRes, backend: 'local' };
+  }
+
+  /**
+   * 异步查询 Job 状态：若为 SuperAgent Ticket 则实时拉取远端工单进展并在完工时幂等回写分片状态
+   */
+  async getJobStatusAsync(jobId, tailLines = 20) {
+    const localInfo = this.getJobStatus(jobId, tailLines);
+    if (!localInfo.found || localInfo.backend !== 'superagent' || !localInfo.ticketId) {
+      return localInfo;
+    }
+
+    try {
+      const remote = await querySuperAgentTicket(localInfo.daemonUrl, localInfo.ticketId);
+      const jobFile = path.join(this.jobsDir, `${localInfo.jobId}.json`);
+      const now = new Date().toISOString();
+      const changed = remote.status !== localInfo.status || (remote.summary && remote.summary !== localInfo.remoteSummary);
+
+      if (changed && fs.existsSync(jobFile)) {
+        const raw = JSON.parse(fs.readFileSync(jobFile, 'utf-8'));
+        raw.status = remote.status;
+        raw.ticketStage = remote.ticketStage;
+        if (remote.summary) raw.remoteSummary = remote.summary;
+        if (remote.status === 'completed' || remote.status === 'failed' || remote.status === 'stopped') {
+          raw.finishedAt = raw.finishedAt || now;
+        }
+        raw.updatedAt = now;
+        fs.writeFileSync(jobFile, JSON.stringify(raw, null, 2), 'utf-8');
+      }
+
+      if (remote.status === 'completed') {
+        syncTicketCompletionToSansheng(this.cwd, localInfo.taskId, localInfo.ticketId, remote.summary);
+      }
+
+      const logTail = remote.summary
+        ? `[Ticket ${localInfo.ticketId} | ${remote.ticketStage}] ${remote.summary}`
+        : localInfo.logTail;
+
+      return {
+        ...localInfo,
+        status: remote.status,
+        ticketStage: remote.ticketStage,
+        alive: remote.status === 'running',
+        logTail,
+      };
+    } catch (_) {
+      return {
+        ...localInfo,
+        logTail: localInfo.logTail || `[Ticket ${localInfo.ticketId}] (Daemon 暂不可达，返回本地缓存状态)`,
+      };
+    }
+  }
+
+  async listJobsAsync() {
+    const baseList = this.listJobs();
+    const enriched = [];
+    for (const item of baseList) {
+      if (item.backend === 'superagent' && item.status === 'running') {
+        enriched.push(await this.getJobStatusAsync(item.jobId, 5));
+      } else {
+        enriched.push(item);
+      }
+    }
+    return enriched;
+  }
+
+  async stopJobAsync(jobId) {
+    const current = this.getJobStatus(jobId, 5);
+    if (!current.found) {
+      return { stopped: false, found: false, jobId, message: current.message };
+    }
+    if (current.backend !== 'superagent' || !current.ticketId) {
+      return this.stopJob(jobId);
+    }
+
+    if (current.status !== 'running' && current.status !== 'retrying') {
+      return {
+        stopped: false,
+        found: true,
+        alreadyFinished: true,
+        backend: 'superagent',
+        jobId: current.jobId,
+        ticketId: current.ticketId,
+        status: current.status,
+        message: `SuperAgent Ticket [${current.ticketId}] 已处于终态 (${current.status})`,
+      };
+    }
+
+    try {
+      await stopSuperAgentTicket(current.daemonUrl, current.ticketId);
+    } catch (_) {}
+
+    const jobFile = path.join(this.jobsDir, `${current.jobId}.json`);
+    if (fs.existsSync(jobFile)) {
+      const raw = JSON.parse(fs.readFileSync(jobFile, 'utf-8'));
+      raw.status = 'stopped';
+      raw.finishedAt = new Date().toISOString();
+      raw.updatedAt = new Date().toISOString();
+      fs.writeFileSync(jobFile, JSON.stringify(raw, null, 2), 'utf-8');
+    }
+
+    return {
+      stopped: true,
+      found: true,
+      backend: 'superagent',
+      jobId: current.jobId,
+      ticketId: current.ticketId,
+      taskId: current.taskId,
+      status: 'stopped',
+      message: `已成功停止 SuperAgent Ticket [${current.ticketId}] (Job: ${current.jobId})`,
     };
   }
 }

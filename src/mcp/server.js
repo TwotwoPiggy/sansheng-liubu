@@ -1,5 +1,6 @@
 import readline from 'readline';
 import { registerSanshengTools } from '../dsh/index.js';
+import { guardSanshengToolCall, normalizeSanshengRole } from '../dsh/compat.js';
 import { getLocalVersion } from '../core/updater.js';
 
 /**
@@ -71,20 +72,20 @@ function toJsonSchema(parameters = {}) {
  * @param {object} [config]
  */
 export function createMcpServer(config = {}) {
+  const activeRole = normalizeSanshengRole(config.role || process.env.SANSHENG_ROLE || process.env.SUPERAGENT_ROLE || 'all');
+  const allTools = [];
   const registeredTools = [];
-  const mockCtx = {
-    tools: {
-      register: (tool) => registeredTools.push(tool),
-    },
-    logger: {
-      info: () => {},
-      warn: () => {},
-      debug: () => {},
-      error: () => {},
-    },
+  const logger = {
+    info: () => {},
+    warn: () => {},
+    debug: () => {},
+    error: () => {},
   };
 
-  registerSanshengTools(mockCtx, config);
+  registerSanshengTools({ tools: { register: (t) => allTools.push(t) }, logger }, { ...config, role: 'all' });
+  registerSanshengTools({ tools: { register: (t) => registeredTools.push(t) }, logger }, { ...config, role: activeRole });
+
+  const allToolMap = new Map(allTools.map(t => [t.name, t]));
   const toolMap = new Map(registeredTools.map(t => [t.name, t]));
 
   /**
@@ -115,8 +116,9 @@ export function createMcpServer(config = {}) {
             protocolVersion: params.protocolVersion || '2024-11-05',
             capabilities: { tools: {} },
             serverInfo: {
-              name: 'sansheng-liubu',
+              name: activeRole === 'all' ? 'sansheng-liubu' : `sansheng-liubu (${activeRole})`,
               version: getLocalVersion(),
+              role: activeRole,
             },
           },
         };
@@ -135,6 +137,7 @@ export function createMcpServer(config = {}) {
               name: t.name,
               description: t.description || '',
               inputSchema: toJsonSchema(t.parameters),
+              ...(t.annotations ? { annotations: t.annotations } : {}),
             })),
           },
         };
@@ -143,8 +146,8 @@ export function createMcpServer(config = {}) {
       if (method === 'tools/call') {
         const toolName = params.name;
         const toolArgs = params.arguments || {};
-        const tool = toolMap.get(toolName);
-        if (!tool) {
+        const knownTool = allToolMap.get(toolName);
+        if (!knownTool) {
           return {
             jsonrpc: '2.0',
             id,
@@ -152,6 +155,19 @@ export function createMcpServer(config = {}) {
           };
         }
 
+        const blockedReason = guardSanshengToolCall(activeRole, knownTool, toolArgs);
+        if (blockedReason) {
+          return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              content: [{ type: 'text', text: `❌ ${blockedReason}` }],
+              isError: true,
+            },
+          };
+        }
+
+        const tool = toolMap.get(toolName) || knownTool;
         const result = await tool.execute(toolArgs);
         let content;
         if (tool.output && typeof tool.output.render === 'function') {
@@ -189,6 +205,7 @@ export function createMcpServer(config = {}) {
   }
 
   return {
+    role: activeRole,
     tools: registeredTools,
     handleMessage,
   };

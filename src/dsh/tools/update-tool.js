@@ -4,6 +4,8 @@ import { runUpdate } from '../../core/updater.js';
 export function createUpdateTool(config = {}) {
   return defineTool({
     name: 'sansheng_update',
+    role: 'ops',
+    annotations: { readOnlyHint: false, destructiveHint: true },
     description: '自动识别 Git/npm 安装模式检查并升级 sansheng-liubu 至最新版本（支持指定版本/Tag、失败回滚），并将最新 Skills 重注入全局 AI 运行时（Antigravity/Claude/Cursor/Trae 等）及当前工作区。',
     permissionTier: 'workspace-write',
     riskLevel: 'medium',

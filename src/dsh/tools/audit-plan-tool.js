@@ -8,6 +8,8 @@ export function createAuditPlanTool(config) {
 
   return defineTool({
     name: 'sansheng_audit_plan',
+    role: 'router',
+    annotations: { readOnlyHint: true, destructiveHint: false },
     description: '门下省门禁：对开发计划 Plan 进行 100% 反向需求对账审计，检测遗漏项并生成《封驳差额单》或放行证书。',
     permissionTier: 'read-only',
     riskLevel: 'low',

@@ -40,14 +40,25 @@ export function apply(ctx, config = {}) {
 // 2. 编程式 API 导出 (向下完全兼容 Node.js / CLI 脚本)
 // ==========================================
 
-export { Zhongshu } from './core/zhongshu.js';
+export { Zhongshu, IM_MAX_WORDS, countImWords, fitImWords } from './core/zhongshu.js';
 export { Menxia } from './core/menxia.js';
 export { Shangshu, executeArchive } from './core/shangshu.js';
-export { runInteractiveUAT, parseUATBlocks, markUATItemPassed } from './core/uat-runner.js';
+export { runInteractiveUAT, parseUATBlocks, markUATItemPassed, renderUATChannelSummary } from './core/uat-runner.js';
 export { compileUATToHtml, exportUATHtml, serveUATHtml, watchUATHtml, findActiveTaskOrPlanPath } from './core/uat-html-compiler.js';
 export { extractCodebaseMap, queryFocusedMap, parseCodeFile, buildCodebaseGraph, clearMapCache } from './tools/codebase-map.js';
 export { LSPClient } from './tools/lsp-client.js';
 export { SubagentAdapter } from './tools/subagent-adapter.js';
+export {
+  DEFAULT_SUPERAGENT_DAEMON_URL,
+  detectSuperAgentEnv,
+  requestDaemonJson,
+  probeSuperAgentDaemon,
+  buildSuperAgentMandate,
+  dispatchTaskToSuperAgent,
+  querySuperAgentTicket,
+  stopSuperAgentTicket,
+  syncTicketCompletionToSansheng,
+} from './tools/superagent-client.js';
 export { YongleBridge } from './tools/yongle-bridge.js';
 export { checkYongleInstalled, promptAndInstallYongle } from './tools/yongle-installer.js';
 export { CBMBridge } from './tools/cbm-bridge.js';
@@ -94,9 +105,16 @@ export {
   collectCallChainContext,
   queryWhy,
   auditBizContext,
+  auditDiffBizAnchors,
   syncMilestoneToBizContext,
 } from './core/biz-context.js';
 export { createMcpServer, startMcpServer } from './mcp/server.js';
+export {
+  VALID_SANSHENG_ROLES,
+  normalizeSanshengRole,
+  isToolAllowedForRole,
+  guardSanshengToolCall,
+} from './dsh/compat.js';
 export {
   runUpdate,
   upgradeNpmPackage,

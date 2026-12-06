@@ -16,19 +16,22 @@ export function extractRelatedRefs(text = '', excludeId = '') {
   const refs = [];
 
   const patterns = [
-    { type: 'BIZ', regex: /\bBIZ-\d{8}-\d+\b/gi },
-    { type: 'TASK', regex: /\bTASK-\d+(?:[-_][A-Z0-9]+)*/gi },
-    { type: 'REQ', regex: /\bREQ-\d+\b/gi },
-    { type: 'UAT', regex: /\bUAT-\d+\b/gi },
-    { type: 'JOB', regex: /\bJOB-[A-Z0-9_-]+\b/gi },
+    { type: 'BIZ', regex: /\bBIZ-\d{8}-\d+\b/gi, preserveCase: false },
+    { type: 'TASK', regex: /\bTASK-\d+(?:[-_][A-Z0-9]+)*/gi, preserveCase: false },
+    { type: 'REQ', regex: /\bREQ-\d+\b/gi, preserveCase: false },
+    { type: 'UAT', regex: /\bUAT-\d+\b/gi, preserveCase: false },
+    { type: 'JOB', regex: /\bJOB-[A-Z0-9_-]+\b/gi, preserveCase: false },
+    { type: 'ALIGN', regex: /\bALIGN-[A-Z0-9_-]+\b/gi, preserveCase: false },
+    { type: 'SUPERAGENT', regex: /\b(?:trigger|thread|ticket|decision|job)\/[A-Za-z0-9_.:-]+\b/g, preserveCase: true },
   ];
 
-  for (const { type, regex } of patterns) {
+  for (const { type, regex, preserveCase } of patterns) {
     const matches = text.match(regex) || [];
     for (const raw of matches) {
-      const id = raw.toUpperCase();
-      if (id === cleanExclude || seen.has(id)) continue;
-      seen.add(id);
+      const id = preserveCase ? raw : raw.toUpperCase();
+      const dedupKey = preserveCase ? id : id.toUpperCase();
+      if (dedupKey === cleanExclude || seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
       refs.push({ id, type });
     }
   }
@@ -146,6 +149,13 @@ function summarizeRelated(refs, shangshu) {
         } catch (_) {}
       }
     }
+    if (ref.type === 'SUPERAGENT') {
+      return {
+        id: ref.id,
+        type: 'SUPERAGENT',
+        summary: `可通过 superagent_read("${ref.id}") 按需展开 SuperAgent 跨信道会话/工单上下文`,
+      };
+    }
     return {
       id: ref.id,
       type: ref.type,
@@ -199,6 +209,7 @@ export function recallById(id, options = {}) {
       ...(doc.supersedes || []).map(x => ({ id: x, type: 'BIZ' })),
       ...(doc.relatedBiz || []).map(x => ({ id: x, type: 'BIZ' })),
       ...(doc.reqs || []).map(x => ({ id: x, type: 'REQ' })),
+      ...(doc.superagentRefs || []).map(x => ({ id: x, type: 'SUPERAGENT' })),
     ];
     const refs = [...explicitRefs, ...extractRelatedRefs(fullText, upperId)];
     const deduped = [];
@@ -249,7 +260,8 @@ export function recallById(id, options = {}) {
     ].join('\n');
 
     const page = paginateContent(fullText, offset, limit);
-    const refs = extractRelatedRefs(`${jobMeta.taskId || ''}\n${logContent}`, jobMeta.jobId);
+    const ticketRef = jobMeta.ticketId ? [{ id: `ticket/${jobMeta.ticketId}`, type: 'SUPERAGENT' }] : [];
+    const refs = [...ticketRef, ...extractRelatedRefs(`${jobMeta.taskId || ''}\n${logContent}`, jobMeta.jobId)];
     return {
       found: true,
       id: jobMeta.jobId,
@@ -257,6 +269,25 @@ export function recallById(id, options = {}) {
       source: path.relative(cwd, jobFile),
       ...page,
       related: summarizeRelated(refs, shangshu),
+    };
+  }
+
+  // 1b. ALIGN-xx 中书省质询 Spill 卡片召回
+  if (upperId.startsWith('ALIGN-')) {
+    const alignDir = path.join(shangshu.sanshengDir, 'align');
+    const alignFile = path.join(alignDir, `${upperId}.md`);
+    if (!fs.existsSync(alignFile)) {
+      return { found: false, id: upperId, type: 'ALIGN', message: `未找到对齐质询档案 [${upperId}]`, related: [] };
+    }
+    const rawAlign = fs.readFileSync(alignFile, 'utf-8');
+    const page = paginateContent(rawAlign, offset, limit);
+    return {
+      found: true,
+      id: upperId,
+      type: 'ALIGN',
+      source: path.relative(cwd, alignFile),
+      ...page,
+      related: summarizeRelated(extractRelatedRefs(rawAlign, upperId), shangshu),
     };
   }
 

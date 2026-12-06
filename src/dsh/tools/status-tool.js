@@ -6,6 +6,8 @@ import { Shangshu } from '../../core/shangshu.js';
 export function createTaskStatusTool(config) {
   return defineTool({
     name: 'sansheng_task_status',
+    role: 'router',
+    annotations: { readOnlyHint: true, destructiveHint: false },
     description: '查看当前活跃阶段的 3 行 HUD 极简任务看板状态（支持 .sansheng/tasks/*.md 多任务分片池与 TASK.md 滑动窗口，<150行）。',
     permissionTier: 'read-only',
     riskLevel: 'low',

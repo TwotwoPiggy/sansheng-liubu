@@ -379,4 +379,81 @@ describe('VS Code GitHub Copilot 原生全栈支持测试套件', () => {
     assert.strictEqual(statusJson.workspace.mcp.hasSansheng, true);
     assert.strictEqual(statusJson.workspace.settings.agentSkillsEnabled, true);
   });
+
+  it('8. SuperAgent Split 工作区自动并存注入角色分离 MCP，且保护软链接目录与损坏 JSONC [REQ-06, UAT-11, UAT-12]', () => {
+    const ws = makeTmp('sansheng-sa-coexist-');
+    const fakeHome = makeTmp('sansheng-sa-home-');
+    fs.mkdirSync(path.join(ws, '.vscode'), { recursive: true });
+    fs.mkdirSync(path.join(ws, '.github', 'agents'), { recursive: true });
+
+    // 预置 universal-superagent install copilot 写入的 split 配置
+    fs.writeFileSync(
+      path.join(ws, '.vscode', 'mcp.json'),
+      JSON.stringify({
+        servers: {
+          superagent: { type: 'stdio', command: 'node', args: ['superagent.js', 'mcp', '--role', 'router'] },
+          'superagent-worker': { type: 'stdio', command: 'node', args: ['superagent.js', 'mcp', '--role', 'worker'] },
+        },
+      }, null, 2),
+      'utf-8'
+    );
+
+    const res = injectVSCodeEnhancements(ws, {
+      homeDir: fakeHome,
+      includeGlobal: false,
+      silent: true,
+      commandExists: (cmd) => cmd === 'sansheng-mcp',
+    });
+
+    assert.strictEqual(res.success, true);
+    assert.strictEqual(res.mcp.effectiveMode, 'split');
+
+    const mergedMcp = JSON.parse(fs.readFileSync(path.join(ws, '.vscode', 'mcp.json'), 'utf-8'));
+    // 原有 superagent 服务完好无损
+    assert.ok(mergedMcp.servers.superagent);
+    assert.ok(mergedMcp.servers['superagent-worker']);
+    // 三省六部自动以 router + worker 双角色并存挂载
+    assert.deepStrictEqual(mergedMcp.servers['sansheng-liubu'].args, ['--role', 'router']);
+    assert.deepStrictEqual(mergedMcp.servers['sansheng-liubu-worker'].args, ['--role', 'worker']);
+
+    // 验证 13+ 常见 Harness 全局同步与软链接保护
+    fs.mkdirSync(path.join(fakeHome, '.cursor', 'skills'), { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, '.claude'), { recursive: true });
+    const symlinkTarget = makeTmp('sansheng-symlink-target-');
+    fs.writeFileSync(path.join(symlinkTarget, 'SKILL.md'), 'CUSTOM_SYMLINK_CONTENT', 'utf-8');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(
+        symlinkTarget,
+        path.join(fakeHome, '.cursor', 'skills', 'sansheng-liubu'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+      symlinkCreated = true;
+    } catch (_) {}
+
+    const globalSync = syncGlobalSkills({ homeDir: fakeHome, silent: true });
+    assert.strictEqual(globalSync.success, true);
+    assert.ok(globalSync.detectedRuntimes.includes('claude'));
+    assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'sansheng-liubu', 'SKILL.md')));
+    if (symlinkCreated) {
+      assert.ok(globalSync.skippedSymlinks.length >= 1);
+      assert.strictEqual(
+        fs.readFileSync(path.join(fakeHome, '.cursor', 'skills', 'sansheng-liubu', 'SKILL.md'), 'utf-8'),
+        'CUSTOM_SYMLINK_CONTENT'
+      );
+    }
+
+    // 验证损坏 JSONC 安全阻断不覆盖原文件
+    const brokenWs = makeTmp('sansheng-broken-jsonc-');
+    fs.mkdirSync(path.join(brokenWs, '.vscode'), { recursive: true });
+    const brokenRaw = '{ "servers": { broken_json !!! }';
+    fs.writeFileSync(path.join(brokenWs, '.vscode', 'mcp.json'), brokenRaw, 'utf-8');
+    const brokenRes = injectVSCodeEnhancements(brokenWs, {
+      homeDir: fakeHome,
+      includeGlobal: false,
+      silent: true,
+    });
+    assert.strictEqual(brokenRes.mcp.status, 'skipped_invalid');
+    assert.strictEqual(fs.readFileSync(path.join(brokenWs, '.vscode', 'mcp.json'), 'utf-8'), brokenRaw);
+  });
 });

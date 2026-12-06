@@ -7,6 +7,8 @@ import { findActiveTaskOrPlanPath } from '../../core/uat-html-compiler.js';
 export function createUatGateTool(config) {
   return defineTool({
     name: 'sansheng_uat_gate',
+    role: 'router',
+    annotations: { readOnlyHint: false, destructiveHint: false },
     description: '管理与断言三省六部 UAT 质量门禁清单 [UAT-xx]，支持列出验收项、判定通过与缺陷自愈记录。',
     permissionTier: 'workspace-write',
     riskLevel: 'medium',
@@ -35,6 +37,12 @@ export function createUatGateTool(config) {
         type: 'string',
         required: false,
         description: '指定分片任务编号 (如 "TASK-01")',
+      },
+      channel: {
+        type: 'string',
+        required: false,
+        enum: ['ide', 'im-compact'],
+        description: '可选：输出信道模式 ("ide" 详细四要素 | "im-compact" <=100 词紧凑卡)',
       },
     },
     output: {
@@ -66,9 +74,18 @@ export function createUatGateTool(config) {
       const lines = content.split('\n');
 
       if (args.action === 'list') {
-        const { parseUATBlocks } = await import('../../core/uat-runner.js');
+        const { parseUATBlocks, renderUATChannelSummary } = await import('../../core/uat-runner.js');
         const allItems = parseUATBlocks(content);
         const pending = allItems.filter(item => !item.passed);
+        if (args.channel === 'im-compact' || process.env.SUPERAGENT_CHANNEL === 'feishu') {
+          const compact = renderUATChannelSummary(allItems, { channel: 'im-compact', cwd });
+          return {
+            success: true,
+            message: compact.text,
+            remainingUatCount: pending.length,
+            allPassed: pending.length === 0,
+          };
+        }
         const detailList = pending.map(p => {
           let str = `  - [ ] [${p.id}] ${p.title}`;
           if (p.trace) str += ` (溯源: ${p.trace})`;

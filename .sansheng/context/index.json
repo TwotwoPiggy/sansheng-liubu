@@ -1,0 +1,648 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-06T02:57:41.028Z",
+  "stats": {
+    "totalBiz": 1,
+    "activeBiz": 1,
+    "supersededBiz": 0,
+    "totalAnchors": 8,
+    "bizAnchors": 8,
+    "whyAnchors": 0,
+    "orphanAnchors": 0,
+    "linkedFiles": 31
+  },
+  "byBiz": {
+    "BIZ-20261205-01": {
+      "id": "BIZ-20261205-01",
+      "title": "SuperAgent 原生深度融合与 13+ 常见 Agent Harness 双模兼容引擎",
+      "status": "active",
+      "summaryLine": "打通 sansheng-liubu 与 universal-superagent 在角色裁剪、隔离 Worktree 工兵调度、门下省三阶段确定性门禁、双向 Chain-of-Recall 与 IM <=100 词...",
+      "createdAt": "2026-12-05",
+      "updatedAt": "2026-12-06",
+      "externalRef": "",
+      "relPath": ".sansheng/context/BIZ-20261205-01-SuperAgent-原生深度融合与-13-常见-Agent-Harne.md",
+      "reqs": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06"
+      ],
+      "rules": [
+        "RULE-01",
+        "RULE-02",
+        "RULE-03",
+        "RULE-04"
+      ],
+      "supersedes": [],
+      "supersededBy": [],
+      "relatedBiz": [],
+      "files": [
+        "src/mcp/server.js",
+        "src/tools/subagent-adapter.js",
+        "src/core/menxia.js",
+        "src/core/recall.js",
+        "src/core/zhongshu.js",
+        "src/tools/vscode-injector.js",
+        "SKILL.md",
+        "bin/cli.js",
+        "bin/mcp.js",
+        "src/core/biz-context.js",
+        "src/core/uat-runner.js",
+        "src/dsh/compat.js",
+        "src/dsh/index.js",
+        "src/dsh/tools/archive-tool.js",
+        "src/dsh/tools/audit-plan-tool.js",
+        "src/dsh/tools/biz-tool.js",
+        "src/dsh/tools/dispatch-worker-tool.js",
+        "src/dsh/tools/map-tool.js",
+        "src/dsh/tools/recall-tool.js",
+        "src/dsh/tools/status-tool.js",
+        "src/dsh/tools/sync-rules-tool.js",
+        "src/dsh/tools/uat-tool.js",
+        "src/dsh/tools/update-tool.js",
+        "src/dsh/tools/why-tool.js",
+        "src/index.js",
+        "src/templates/agents/sansheng.agent.md",
+        "src/templates/agents/shangshu.agent.md",
+        "test/mcp-cli.spec.mjs",
+        "test/vscode-copilot.spec.mjs",
+        "src/tools/superagent-client.js",
+        "test/superagent-bridge.spec.mjs"
+      ],
+      "symbols": [
+        "renderChannelQuestions",
+        "guardSanshengToolCall",
+        "requestDaemonJson",
+        "probeSuperAgentDaemon",
+        "buildSuperAgentMandate",
+        "mergeVSCodeMcpFile"
+      ],
+      "commits": [
+        "20cbfae"
+      ],
+      "yongleSynced": false,
+      "anchorCount": 8
+    }
+  },
+  "byFile": {
+    "src/mcp/server.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/tools/subagent-adapter.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/core/menxia.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/core/recall.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/core/zhongshu.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/core/zhongshu.js",
+          "line": 177,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-03",
+          "reason": "IM 信道将完整四要素 Spill 落盘，对外硬限 <= 100 词以兼容 SuperAgent checkedImText",
+          "symbol": "renderChannelQuestions"
+        }
+      ]
+    },
+    "src/tools/vscode-injector.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/tools/vscode-injector.js",
+          "line": 378,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-01",
+          "reason": "自动识别 SuperAgent Split 工作区并存注入，普通 Harness 保持单服务零感知",
+          "symbol": "mergeVSCodeMcpFile"
+        }
+      ]
+    },
+    "SKILL.md": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "bin/cli.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "bin/mcp.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/core/biz-context.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/core/uat-runner.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/compat.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/dsh/compat.js",
+          "line": 43,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-02",
+          "reason": "SuperAgent Router 严禁执行阻塞式同步工兵，强制走异步 start/status/stop",
+          "symbol": "guardSanshengToolCall"
+        },
+        {
+          "kind": "biz",
+          "file": "src/dsh/compat.js",
+          "line": 50,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-04",
+          "reason": "隔离 Worker 仅允许查询/关联已有业务档案，禁止越权新建顶层业务口径",
+          "symbol": "guardSanshengToolCall"
+        }
+      ]
+    },
+    "src/dsh/index.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/archive-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/audit-plan-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/biz-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/dispatch-worker-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/map-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/recall-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/status-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/sync-rules-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/uat-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/update-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/dsh/tools/why-tool.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/index.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/templates/agents/sansheng.agent.md": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/templates/agents/shangshu.agent.md": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "test/mcp-cli.spec.mjs": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "test/vscode-copilot.spec.mjs": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    },
+    "src/tools/superagent-client.js": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 80,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-01",
+          "reason": "SuperAgent Daemon sameOriginGuard 强制要求 x-orchestrator-request='1' 与 Loopback Host",
+          "symbol": "requestDaemonJson"
+        },
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 155,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-01",
+          "reason": "无显式环境变量时仅对 Daemon 已注册工作区自动启用 Ticket 派发，防止临时目录单测误灌生产工单",
+          "symbol": "probeSuperAgentDaemon"
+        },
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 207,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-03",
+          "reason": "按关联文件提取生效 @biz 红线并硬性限制 <= 300 Token (约 1200 字符)，无关联文件 0 膨胀",
+          "symbol": "buildSuperAgentMandate"
+        },
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 235,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-04",
+          "reason": "物理隔离 Worktree 内的 Worker 禁止跨目录直接改写主工作区 TASK.md",
+          "symbol": ""
+        }
+      ]
+    },
+    "test/superagent-bridge.spec.mjs": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "activeBizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": []
+    }
+  },
+  "bySymbol": {
+    "renderChannelQuestions": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/core/zhongshu.js",
+          "line": 177,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-03",
+          "reason": "IM 信道将完整四要素 Spill 落盘，对外硬限 <= 100 词以兼容 SuperAgent checkedImText",
+          "symbol": "renderChannelQuestions"
+        }
+      ]
+    },
+    "guardSanshengToolCall": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/dsh/compat.js",
+          "line": 43,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-02",
+          "reason": "SuperAgent Router 严禁执行阻塞式同步工兵，强制走异步 start/status/stop",
+          "symbol": "guardSanshengToolCall"
+        },
+        {
+          "kind": "biz",
+          "file": "src/dsh/compat.js",
+          "line": 50,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-04",
+          "reason": "隔离 Worker 仅允许查询/关联已有业务档案，禁止越权新建顶层业务口径",
+          "symbol": "guardSanshengToolCall"
+        }
+      ]
+    },
+    "requestDaemonJson": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 80,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-01",
+          "reason": "SuperAgent Daemon sameOriginGuard 强制要求 x-orchestrator-request='1' 与 Loopback Host",
+          "symbol": "requestDaemonJson"
+        }
+      ]
+    },
+    "probeSuperAgentDaemon": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 155,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-01",
+          "reason": "无显式环境变量时仅对 Daemon 已注册工作区自动启用 Ticket 派发，防止临时目录单测误灌生产工单",
+          "symbol": "probeSuperAgentDaemon"
+        }
+      ]
+    },
+    "buildSuperAgentMandate": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/tools/superagent-client.js",
+          "line": 207,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-03",
+          "reason": "按关联文件提取生效 @biz 红线并硬性限制 <= 300 Token (约 1200 字符)，无关联文件 0 膨胀",
+          "symbol": "buildSuperAgentMandate"
+        }
+      ]
+    },
+    "mergeVSCodeMcpFile": {
+      "bizIds": [
+        "BIZ-20261205-01"
+      ],
+      "anchors": [
+        {
+          "kind": "biz",
+          "file": "src/tools/vscode-injector.js",
+          "line": 378,
+          "bizId": "BIZ-20261205-01",
+          "ruleRef": "RULE-01",
+          "reason": "自动识别 SuperAgent Split 工作区并存注入，普通 Harness 保持单服务零感知",
+          "symbol": "mergeVSCodeMcpFile"
+        }
+      ]
+    }
+  },
+  "byReq": {
+    "REQ-01": [
+      "BIZ-20261205-01"
+    ],
+    "REQ-02": [
+      "BIZ-20261205-01"
+    ],
+    "REQ-03": [
+      "BIZ-20261205-01"
+    ],
+    "REQ-04": [
+      "BIZ-20261205-01"
+    ],
+    "REQ-05": [
+      "BIZ-20261205-01"
+    ],
+    "REQ-06": [
+      "BIZ-20261205-01"
+    ]
+  },
+  "anchors": [
+    {
+      "kind": "biz",
+      "file": "src/core/zhongshu.js",
+      "line": 177,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-03",
+      "reason": "IM 信道将完整四要素 Spill 落盘，对外硬限 <= 100 词以兼容 SuperAgent checkedImText",
+      "symbol": "renderChannelQuestions"
+    },
+    {
+      "kind": "biz",
+      "file": "src/dsh/compat.js",
+      "line": 43,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-02",
+      "reason": "SuperAgent Router 严禁执行阻塞式同步工兵，强制走异步 start/status/stop",
+      "symbol": "guardSanshengToolCall"
+    },
+    {
+      "kind": "biz",
+      "file": "src/dsh/compat.js",
+      "line": 50,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-04",
+      "reason": "隔离 Worker 仅允许查询/关联已有业务档案，禁止越权新建顶层业务口径",
+      "symbol": "guardSanshengToolCall"
+    },
+    {
+      "kind": "biz",
+      "file": "src/tools/superagent-client.js",
+      "line": 80,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-01",
+      "reason": "SuperAgent Daemon sameOriginGuard 强制要求 x-orchestrator-request='1' 与 Loopback Host",
+      "symbol": "requestDaemonJson"
+    },
+    {
+      "kind": "biz",
+      "file": "src/tools/superagent-client.js",
+      "line": 155,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-01",
+      "reason": "无显式环境变量时仅对 Daemon 已注册工作区自动启用 Ticket 派发，防止临时目录单测误灌生产工单",
+      "symbol": "probeSuperAgentDaemon"
+    },
+    {
+      "kind": "biz",
+      "file": "src/tools/superagent-client.js",
+      "line": 207,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-03",
+      "reason": "按关联文件提取生效 @biz 红线并硬性限制 <= 300 Token (约 1200 字符)，无关联文件 0 膨胀",
+      "symbol": "buildSuperAgentMandate"
+    },
+    {
+      "kind": "biz",
+      "file": "src/tools/superagent-client.js",
+      "line": 235,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-04",
+      "reason": "物理隔离 Worktree 内的 Worker 禁止跨目录直接改写主工作区 TASK.md",
+      "symbol": ""
+    },
+    {
+      "kind": "biz",
+      "file": "src/tools/vscode-injector.js",
+      "line": 378,
+      "bizId": "BIZ-20261205-01",
+      "ruleRef": "RULE-01",
+      "reason": "自动识别 SuperAgent Split 工作区并存注入，普通 Harness 保持单服务零感知",
+      "symbol": "mergeVSCodeMcpFile"
+    }
+  ],
+  "orphanAnchors": []
+}

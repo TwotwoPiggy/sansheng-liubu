@@ -4,6 +4,8 @@ import { Shangshu } from '../../core/shangshu.js';
 export function createArchiveTool(config) {
   return defineTool({
     name: 'sansheng_archive',
+    role: 'router',
+    annotations: { readOnlyHint: false, destructiveHint: true },
     description: '触发两级归档协议：将指定任务分片或当前阶段滑动归档至 .sansheng/archive/，或执行结项全量归档、清理临时文件并同步至《永乐大典》。',
     permissionTier: 'workspace-write',
     riskLevel: 'medium',

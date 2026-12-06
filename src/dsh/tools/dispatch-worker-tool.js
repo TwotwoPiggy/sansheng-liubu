@@ -4,6 +4,8 @@ import { SubagentAdapter } from '../../tools/subagent-adapter.js';
 export function createDispatchWorkerTool(ctx, config) {
   return defineTool({
     name: 'sansheng_dispatch_worker',
+    role: 'router',
+    annotations: { readOnlyHint: false, destructiveHint: true },
     description: '【尚书省与六部】派生纯净上下文的独立工兵执行单项 Task，支持同步执行 (sync) 与全双工异步调度 (start / status / stop)。',
     permissionTier: 'dangerous',
     riskLevel: 'high',
@@ -46,6 +48,19 @@ export function createDispatchWorkerTool(ctx, config) {
         required: false,
         description: '可选的工兵自测门禁命令，例如 "npm test"',
       },
+      driver: {
+        type: 'string',
+        required: false,
+        enum: ['auto', 'superagent', 'local'],
+        default: 'auto',
+        description: '可选：执行后端路由策略 ("auto" 默认优先嗅探 SuperAgent Ticket，未就绪回退本地 jobs)',
+      },
+      runnerMode: {
+        type: 'string',
+        required: false,
+        enum: ['headless', 'native-ide', 'remote-byom'],
+        description: '可选：SuperAgent Ticket 执行器模式',
+      },
     },
     output: {
       schema: {
@@ -53,6 +68,8 @@ export function createDispatchWorkerTool(ctx, config) {
         properties: {
           success: { type: 'boolean' },
           action: { type: 'string' },
+          backend: { type: 'string' },
+          ticketId: { type: 'string' },
           taskId: { type: 'string' },
           jobId: { type: 'string' },
           status: { type: 'string' },
@@ -110,15 +127,21 @@ export function createDispatchWorkerTool(ctx, config) {
           max_retries: config?.escalationMaxRetries ?? 2,
         },
       };
-      const adapter = new SubagentAdapter(adapterConfig, { cwd: args.cwd || config?.cwd || process.cwd() });
+      const adapter = new SubagentAdapter(adapterConfig, {
+        cwd: args.cwd || config?.cwd || process.cwd(),
+        driver: args.driver || config?.superagent?.driver || 'auto',
+        daemonUrl: config?.superagent?.daemonUrl || '',
+      });
 
       // status 为纯只读观测，免高危审批
       if (action === 'status') {
         if (args.jobId) {
-          const info = adapter.getJobStatus(args.jobId);
+          const info = await adapter.getJobStatusAsync(args.jobId);
           return {
             success: info.found,
             action: 'status',
+            backend: info.backend || 'local',
+            ticketId: info.ticketId || '',
             jobId: args.jobId,
             taskId: info.taskId || '',
             status: info.status || 'unknown',
@@ -127,12 +150,14 @@ export function createDispatchWorkerTool(ctx, config) {
             message: info.found ? `状态: ${info.status}` : info.message,
           };
         }
-        const jobs = adapter.listJobs();
+        const jobs = await adapter.listJobsAsync();
         return {
           success: true,
           action: 'status',
           jobs: jobs.map(j => ({
             jobId: j.jobId,
+            backend: j.backend || 'local',
+            ticketId: j.ticketId || '',
             taskId: j.taskId,
             status: j.status,
             model: j.modelUsed || j.model,
@@ -174,10 +199,12 @@ export function createDispatchWorkerTool(ctx, config) {
         if (!args.jobId) {
           return { success: false, action: 'stop', message: '终止后台工兵必须提供 jobId' };
         }
-        const stopRes = adapter.stopJob(args.jobId);
+        const stopRes = await adapter.stopJobAsync(args.jobId);
         return {
           success: stopRes.stopped,
           action: 'stop',
+          backend: stopRes.backend || 'local',
+          ticketId: stopRes.ticketId || '',
           jobId: args.jobId,
           taskId: stopRes.taskId || '',
           status: stopRes.status || '',
@@ -204,10 +231,15 @@ export function createDispatchWorkerTool(ctx, config) {
       };
 
       if (action === 'start') {
-        const startRes = adapter.startJob(task);
+        const startRes = await adapter.startJobAsync(task, {
+          driver: args.driver,
+          runnerMode: args.runnerMode,
+        });
         return {
           success: startRes.started,
           action: 'start',
+          backend: startRes.backend || 'local',
+          ticketId: startRes.ticketId || '',
           taskId: startRes.taskId,
           jobId: startRes.jobId || startRes.existingJobId || '',
           status: startRes.status,

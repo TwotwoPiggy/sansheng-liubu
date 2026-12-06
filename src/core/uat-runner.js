@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { YongleBridge } from '../tools/yongle-bridge.js';
 import { findActiveTaskOrPlanPath } from './uat-html-compiler.js';
+import { IM_MAX_WORDS, countImWords, fitImWords } from './zhongshu.js';
 
 /**
  * 交互式单项 UAT 验收断言引擎 (Interactive UAT Gating Loop)
@@ -231,4 +232,60 @@ function askQuestion(rl, promptText) {
       resolve(ans);
     });
   });
+}
+
+/**
+ * 多信道自适应渲染 UAT 待验收卡片（支持 IDE 四要素详单与 SuperAgent IM <=100 词短卡）
+ */
+export function renderUATChannelSummary(items = [], options = {}) {
+  const pending = (Array.isArray(items) ? items : []).filter(item => !item.passed);
+  const rawChannel = String(options.channel || process.env.SUPERAGENT_CHANNEL || 'ide').trim().toLowerCase();
+  const isImCompact = rawChannel === 'im-compact' || rawChannel === 'feishu' || rawChannel === 'im';
+
+  const fullLines = pending.map((p, idx) => {
+    const parts = [`### [${idx + 1}/${pending.length}] [${p.id}] ${p.title}`];
+    if (p.trace) parts.push(`- **需求溯源**: ${p.trace}`);
+    if (p.preconditions) parts.push(`- **前置与数据**: ${p.preconditions}`);
+    if (p.steps) parts.push(`- **操作步骤**: ${p.steps}`);
+    if (p.expected) parts.push(`- **PRD预期对照**: ${p.expected}`);
+    return parts.join('\n');
+  });
+  const fullMarkdown = fullLines.join('\n\n') || '当前所有 UAT 验收项已通过。';
+
+  if (!isImCompact) {
+    return {
+      channel: 'ide',
+      text: fullMarkdown,
+      wordCount: countImWords(fullMarkdown),
+      spilledPath: null,
+    };
+  }
+
+  let spilledPath = null;
+  if (options.cwd && pending.length > 0) {
+    const sanshengDir = path.join(options.cwd, '.sansheng');
+    fs.mkdirSync(sanshengDir, { recursive: true });
+    const abs = path.join(sanshengDir, 'uat-card.md');
+    fs.writeFileSync(abs, `# UAT 待验收四要素详单\n\n${fullMarkdown}\n`, 'utf-8');
+    spilledPath = '.sansheng/uat-card.md';
+  }
+
+  if (pending.length === 0) {
+    const doneMsg = 'UAT 全部验收通过，可回复 archive 归档。';
+    return { channel: 'im-compact', text: doneMsg, wordCount: countImWords(doneMsg), spilledPath };
+  }
+
+  const maxWords = Math.min(IM_MAX_WORDS, Math.max(20, options.maxWords ?? IM_MAX_WORDS));
+  const first = pending[0];
+  const shortExpected = String(first.expected || first.title || '').trim().slice(0, 28);
+  const extraHint = pending.length > 1 ? ` (余${pending.length - 1}项见 ${first.id})` : '';
+  const rawCompact = `UAT待验 [${first.id}] ${first.title.slice(0, 18)}: ${shortExpected}${extraHint}。回复 1通过 / 2+偏差`;
+  const fitted = fitImWords(rawCompact, maxWords);
+
+  return {
+    channel: 'im-compact',
+    text: fitted,
+    wordCount: countImWords(fitted),
+    spilledPath,
+  };
 }

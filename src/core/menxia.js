@@ -1,3 +1,5 @@
+import { auditDiffBizAnchors } from './biz-context.js';
+
 /**
  * 门下省 (Menxia) - 掌管审核与门禁定义 (PLAN 阶段)
  * 职责: 模块依赖拓扑分析、生成专属质量门禁 (Quality Gates)、100% 需求覆盖率对账与 UAT-to-REQ 双向审计
@@ -309,6 +311,51 @@ ${missingSection}${invalidSection}${unboundedSection}
       taskList = tasksOrShangshu.listTasks();
     }
     return this.auditPlan(reqs, taskList);
+  }
+
+  /**
+   * 派单前统一门禁审计 (Pre-Dispatch Gate) [REQ-03]
+   * 校验：1) 100% [REQ-xx] 需求覆盖率封驳；2) 可选 Git Diff 生效 @biz/@why 锚点防删改预检
+   */
+  auditPreDispatch(options = {}) {
+    const {
+      reqs = [],
+      plan = null,
+      tasks = null,
+      cwd = process.cwd(),
+      diffText = '',
+      checkDiffAnchors = false,
+    } = options || {};
+
+    const planAudit = this.auditPlan(reqs, plan ?? tasks ?? []);
+    const anchorAudit = (checkDiffAnchors || (typeof diffText === 'string' && diffText.trim().length > 0))
+      ? auditDiffBizAnchors(cwd, diffText)
+      : { passed: true, skipped: true, checkedFiles: 0, violations: [], summary: '未开启 Diff 锚点扫描' };
+
+    const blockingReasons = [];
+    if (!planAudit.passed) {
+      if (planAudit.uncoveredReqs.length > 0) {
+        blockingReasons.push(`未覆盖需求: ${planAudit.uncoveredReqs.join(', ')}`);
+      }
+      if (planAudit.invalidBoundReqs.length > 0) {
+        blockingReasons.push(`非法绑定需求: ${planAudit.invalidBoundReqs.join(', ')}`);
+      }
+      if (planAudit.totalTasks === 0) {
+        blockingReasons.push('缺少可执行 Task 分片');
+      }
+    }
+    if (!anchorAudit.passed) {
+      blockingReasons.push(`检测到 ${anchorAudit.violations.length} 处无授权删改生效 @biz/@why 锚点`);
+    }
+
+    const passed = planAudit.passed && anchorAudit.passed;
+    return {
+      passed,
+      planAudit,
+      anchorAudit,
+      blockingReasons,
+      rejectionNotice: passed ? '' : this.generateRejectionReport(planAudit),
+    };
   }
 
   /**

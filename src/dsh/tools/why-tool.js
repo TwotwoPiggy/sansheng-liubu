@@ -4,6 +4,8 @@ import { queryWhy } from '../../core/biz-context.js';
 export function createWhyTool(config) {
   return defineTool({
     name: 'sansheng_why',
+    role: 'shared',
+    annotations: { readOnlyHint: true, destructiveHint: false },
     description: '【业务背景与特殊逻辑反查】输入文件路径、文件:行号、函数/类符号名、BIZ-YYYYMMDD-xx 或关键词，自动聚合源码 @biz/@why 锚点、永久业务背景档案与 Git Trailer 历史，支持可选调用链穿透 (chainDepth: 1..2) 与 Token 预算分页。',
     permissionTier: 'read-only',
     riskLevel: 'low',

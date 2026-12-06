@@ -227,6 +227,7 @@ export function parseBizDocument(content = '', filePath = '') {
     files: [],
     symbols: [],
     commits: [],
+    superagentRefs: [],
     yongleSynced: false,
   };
 
@@ -290,6 +291,7 @@ export function parseBizDocument(content = '', filePath = '') {
   meta.files = uniqueStrings(meta.files, { normalizePath: true });
   meta.symbols = uniqueStrings(meta.symbols);
   meta.commits = uniqueStrings(meta.commits);
+  meta.superagentRefs = uniqueStrings(meta.superagentRefs);
 
   const sections = extractBodySections(body);
   const firstWhy = sections.why[0] || sections.decisions[0] || sections.specialLogic[0] || meta.title || '';
@@ -362,6 +364,9 @@ export function serializeBizDocument(doc = {}) {
     formatArrayBlock('files', doc.files),
     formatArrayBlock('symbols', doc.symbols),
     formatArrayBlock('commits', doc.commits),
+    ...(Array.isArray(doc.superagentRefs) && doc.superagentRefs.length > 0
+      ? [formatArrayBlock('superagentRefs', doc.superagentRefs)]
+      : []),
     `yongleSynced: ${doc.yongleSynced ? 'true' : 'false'}`,
     '---',
   ].join('\n');
@@ -496,6 +501,8 @@ export function createBizContext(cwd = process.cwd(), payload = {}, options = {}
 
   const supersedes = uniqueStrings(toStringArray(payload.supersedes), { upper: true });
   const relatedBiz = uniqueStrings(toStringArray(payload.relatedBiz), { upper: true });
+  const envTicketRef = process.env.SUPERAGENT_TICKET_ID ? [`ticket/${String(process.env.SUPERAGENT_TICKET_ID).trim()}`] : [];
+  const superagentRefs = uniqueStrings([...toStringArray(payload.superagentRefs), ...envTicketRef]);
 
   const doc = {
     id,
@@ -512,6 +519,7 @@ export function createBizContext(cwd = process.cwd(), payload = {}, options = {}
     files,
     symbols: uniqueStrings(toStringArray(payload.symbols)),
     commits,
+    superagentRefs,
     yongleSynced: false,
     why: toBulletArray(payload.why),
     decisions: toBulletArray(payload.decisions),
@@ -589,6 +597,7 @@ export function linkBizContext(cwd = process.cwd(), bizId = '', linkData = {}, o
   doc.rules = uniqueStrings([...doc.rules, ...toStringArray(linkData.rules)], { upper: true });
   doc.supersedes = uniqueStrings([...doc.supersedes, ...newSupersedes], { upper: true });
   doc.relatedBiz = uniqueStrings([...doc.relatedBiz, ...toStringArray(linkData.relatedBiz)], { upper: true });
+  doc.superagentRefs = uniqueStrings([...(doc.superagentRefs || []), ...toStringArray(linkData.superagentRefs)]);
   if (linkData.status) doc.status = String(linkData.status).toLowerCase();
   if (linkData.why) doc.why = uniqueStrings([...doc.why, ...toBulletArray(linkData.why)]);
   if (linkData.decisions) doc.decisions = uniqueStrings([...doc.decisions, ...toBulletArray(linkData.decisions)]);
@@ -1924,5 +1933,168 @@ export function syncMilestoneToBizContext(cwd = process.cwd(), options = {}) {
     linkedBizIds,
     yongleSyncedIds,
     stats: index.stats,
+  };
+}
+
+/**
+ * 0-Token 静态扫描 Git Diff，检测是否无授权删改了生效的 @biz / @why 特殊逻辑锚点 [REQ-03]
+ * - 若被删除的 @biz ID 在同文件新增行中保留（重排/格式化），不记违规
+ * - 若对应 BIZ 档案已标为 superseded（存在 supersedes 替代口径），豁免放行
+ * @param {string} [cwd]
+ * @param {string} [diffText]
+ * @param {object} [options]
+ */
+export function auditDiffBizAnchors(cwd = process.cwd(), diffText = '', options = {}) {
+  const cfg = resolveBizConfig(cwd, options);
+  let rawDiff = typeof diffText === 'string' ? diffText : '';
+
+  if (!rawDiff) {
+    try {
+      rawDiff = execFileSync('git', ['diff', 'HEAD'], {
+        cwd,
+        encoding: 'utf-8',
+        timeout: 3000,
+        windowsHide: true,
+      });
+    } catch (_) {
+      return {
+        passed: true,
+        skipped: true,
+        checkedFiles: 0,
+        violations: [],
+        summary: '未检测到可扫描的 Git Diff，已跳过 @biz 锚点防删改检查。',
+      };
+    }
+  }
+
+  if (!rawDiff.trim()) {
+    return {
+      passed: true,
+      skipped: false,
+      checkedFiles: 0,
+      violations: [],
+      summary: 'Diff 为空，无 @biz/@why 锚点变更。',
+    };
+  }
+
+  const allDocs = loadAllBizDocuments(cwd, cfg);
+  const docMap = new Map(allDocs.map(d => [d.id.toUpperCase(), d]));
+  const supersededIds = new Set(
+    allDocs
+      .filter(d => d.status === 'superseded')
+      .map(d => d.id.toUpperCase())
+  );
+  // 也兼容新档案通过 supersedes 声明替代旧口径但尚未重刷旧文档状态的场景
+  for (const doc of allDocs) {
+    if (doc.status !== 'superseded' && Array.isArray(doc.supersedes)) {
+      for (const oldId of doc.supersedes) {
+        if (oldId) supersededIds.add(String(oldId).trim().toUpperCase());
+      }
+    }
+  }
+
+  const perFile = new Map();
+  let currentFile = '';
+  const lines = rawDiff.replace(/\r\n/g, '\n').split('\n');
+
+  const ensureFileEntry = (filePath) => {
+    if (!perFile.has(filePath)) {
+      perFile.set(filePath, {
+        removedBiz: [],
+        addedBizIds: new Set(),
+        removedWhy: [],
+        addedWhyKeys: new Set(),
+      });
+    }
+    return perFile.get(filePath);
+  };
+
+  for (const line of lines) {
+    if (line.startsWith('diff --git ')) {
+      const m = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+      currentFile = m ? m[2].replace(/^"(.*)"$/, '$1') : '';
+      if (currentFile) ensureFileEntry(currentFile);
+      continue;
+    }
+    if (line.startsWith('+++ b/')) {
+      currentFile = line.slice(6).trim().replace(/^"(.*)"$/, '$1');
+      if (currentFile) ensureFileEntry(currentFile);
+      continue;
+    }
+    if (!currentFile || line.startsWith('--- ') || line.startsWith('+++ ')) continue;
+
+    const isRemoved = line.startsWith('-');
+    const isAdded = line.startsWith('+');
+    if (!isRemoved && !isAdded) continue;
+
+    const body = line.slice(1);
+    const bizMatch = body.match(/@biz\s+(BIZ-\d{8}-\d+)(?:\s+\[?(RULE-\d+)\]?)?\s*[:：-]?\s*(.*)/i);
+    if (bizMatch) {
+      const bizId = bizMatch[1].toUpperCase();
+      const ruleId = bizMatch[2] ? bizMatch[2].toUpperCase() : '';
+      const reason = (bizMatch[3] || '').trim();
+      const entry = ensureFileEntry(currentFile);
+      if (isAdded) {
+        entry.addedBizIds.add(bizId);
+      } else {
+        entry.removedBiz.push({ bizId, ruleId, reason, lineText: body.trim() });
+      }
+      continue;
+    }
+
+    const whyMatch = body.match(/@why\s*[:：-]\s*(.+)/i);
+    if (whyMatch) {
+      const reason = whyMatch[1].trim();
+      const normKey = reason.replace(/\s+/g, ' ').toLowerCase();
+      const entry = ensureFileEntry(currentFile);
+      if (isAdded) {
+        entry.addedWhyKeys.add(normKey);
+      } else {
+        entry.removedWhy.push({ reason, normKey, lineText: body.trim() });
+      }
+    }
+  }
+
+  const violations = [];
+  for (const [file, entry] of perFile.entries()) {
+    for (const item of entry.removedBiz) {
+      if (entry.addedBizIds.has(item.bizId)) continue;
+      if (supersededIds.has(item.bizId)) continue;
+      const doc = docMap.get(item.bizId);
+      violations.push({
+        kind: 'deleted_biz_anchor',
+        severity: 'high',
+        file,
+        bizId: item.bizId,
+        ruleId: item.ruleId || '',
+        title: `擅自删改生效业务锚点 @biz ${item.bizId}${doc ? ` (${doc.title})` : ''}`,
+        reason: item.reason || doc?.title || '未声明 supersedes 替代档案即删除生效 @biz 特殊逻辑标记',
+        evidence: item.lineText,
+      });
+    }
+
+    for (const item of entry.removedWhy) {
+      if (entry.addedWhyKeys.has(item.normKey)) continue;
+      violations.push({
+        kind: 'deleted_why_anchor',
+        severity: 'high',
+        file,
+        bizId: '',
+        ruleId: '',
+        title: `擅自删改特殊逻辑注释 @why`,
+        reason: item.reason,
+        evidence: item.lineText,
+      });
+    }
+  }
+
+  return {
+    passed: violations.length === 0,
+    skipped: false,
+    checkedFiles: perFile.size,
+    violations,
+    summary: violations.length === 0
+      ? `✅ 门下省 @biz/@why 锚点防删改预检通过 (共扫描 ${perFile.size} 个变更文件)。`
+      : `❌ 门下省封驳：检测到 ${violations.length} 处无授权删改生效 @biz/@why 锚点！`,
   };
 }

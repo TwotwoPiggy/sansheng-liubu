@@ -86,11 +86,16 @@ async function main() {
       handleBizCommand(args.slice(1));
       break;
     case 'worker':
-      handleWorkerCommand(args.slice(1));
+      await handleWorkerCommand(args.slice(1));
       break;
     case 'mcp': {
-      const mcpCwd = getFlagValue(args.slice(1), '--cwd');
-      startMcpServer({ cwd: mcpCwd ? path.resolve(mcpCwd) : process.cwd() });
+      const mcpArgs = args.slice(1);
+      const mcpCwd = getFlagValue(mcpArgs, '--cwd');
+      const mcpRole = getFlagValue(mcpArgs, '--role');
+      startMcpServer({
+        cwd: mcpCwd ? path.resolve(mcpCwd) : process.cwd(),
+        ...(mcpRole ? { role: mcpRole } : {}),
+      });
       break;
     }
     case 'help':
@@ -376,11 +381,14 @@ function showHelp() {
   sansheng biz <action>         永久业务背景档案管理 (create / link / list / reindex / audit)
                                 (示例: sansheng biz create --title "..." --why "..." --files a.js --from-git)
   sansheng worker <action>      全双工异步工兵控制 (start [taskId] [title] [--cmd ...], status [jobId], stop <jobId>)
-  sansheng mcp                  启动标准 stdio MCP Server (供 Antigravity / VS Code 等直接挂载)
+  sansheng mcp                  启动标准 stdio MCP Server (支持 --cwd <path> --role all|router|worker)
   `);
 }
 
 function getFlagValue(cliArgs, flagName, fallback = undefined) {
+  const eqPrefix = `${flagName}=`;
+  const eqHit = cliArgs.find(a => typeof a === 'string' && a.startsWith(eqPrefix));
+  if (eqHit) return eqHit.slice(eqPrefix.length);
   const idx = cliArgs.indexOf(flagName);
   if (idx > -1 && cliArgs[idx + 1] !== undefined) {
     return cliArgs[idx + 1];
@@ -638,14 +646,16 @@ function handleBizCommand(cliArgs = []) {
   console.log();
 }
 
-function handleWorkerCommand(cliArgs = []) {
+async function handleWorkerCommand(cliArgs = []) {
   const sub = cliArgs[0] || 'status';
   const asJson = cliArgs.includes('--json');
-  const adapter = new SubagentAdapter({}, { cwd: process.cwd() });
+  const driver = getFlagValue(cliArgs, '--driver', 'auto');
+  const runnerMode = getFlagValue(cliArgs, '--runner-mode');
+  const adapter = new SubagentAdapter({}, { cwd: process.cwd(), driver });
 
   if (sub === 'status') {
     const jobId = cliArgs[1] && !cliArgs[1].startsWith('-') ? cliArgs[1] : null;
-    const res = jobId ? adapter.getJobStatus(jobId) : adapter.listJobs();
+    const res = jobId ? await adapter.getJobStatusAsync(jobId) : await adapter.listJobsAsync();
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
       return;
@@ -672,7 +682,7 @@ function handleWorkerCommand(cliArgs = []) {
 
   if (sub === 'stop') {
     const jobId = cliArgs[1];
-    const res = adapter.stopJob(jobId);
+    const res = await adapter.stopJobAsync(jobId);
     console.log(asJson ? JSON.stringify(res, null, 2) : `\n🛑 ${res.message}\n`);
     return;
   }
@@ -680,7 +690,7 @@ function handleWorkerCommand(cliArgs = []) {
   if (sub === 'start') {
     const positional = [];
     for (let i = 1; i < cliArgs.length; i++) {
-      if (['--cmd', '--id', '--title'].includes(cliArgs[i])) {
+      if (['--cmd', '--id', '--title', '--driver', '--runner-mode'].includes(cliArgs[i])) {
         i++;
         continue;
       }
@@ -704,11 +714,11 @@ function handleWorkerCommand(cliArgs = []) {
       }
     }
 
-    const res = adapter.startJob({
+    const res = await adapter.startJobAsync({
       ...(taskId ? { id: taskId } : {}),
       ...(taskTitle ? { title: taskTitle } : {}),
       ...(testCmd ? { testCmd } : {}),
-    });
+    }, { driver, ...(runnerMode ? { runnerMode } : {}) });
     console.log(asJson ? JSON.stringify(res, null, 2) : `\n🚀 ${res.message} (jobId: ${res.jobId})\n`);
     return;
   }
@@ -724,6 +734,7 @@ function handleCopilotCommand(cliArgs = []) {
   const globalOnly = cliArgs.includes('--global-only') || cliArgs.includes('--global');
   const workspaceOnly = cliArgs.includes('--workspace-only') || cliArgs.includes('--workspace');
   const noGlobalMcp = cliArgs.includes('--no-global-mcp');
+  const mcpRole = getFlagValue(cliArgs, '--mcp-role', 'auto');
 
   if (sub === 'status' || sub === 'check' || sub === 'doctor') {
     const status = inspectVSCodeCopilotStatus(cwd);
@@ -763,6 +774,7 @@ function handleCopilotCommand(cliArgs = []) {
     if (!globalOnly) {
       workspaceResult = injectVSCodeEnhancements(cwd, {
         includeGlobal: false,
+        mcpRole,
         dryRun,
         silent: asJson,
       });

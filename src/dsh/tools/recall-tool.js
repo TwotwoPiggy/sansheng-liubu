@@ -4,6 +4,8 @@ import { recallById } from '../../core/recall.js';
 export function createRecallTool(config) {
   return defineTool({
     name: 'sansheng_recall',
+    role: 'shared',
+    annotations: { readOnlyHint: true, destructiveHint: false },
     description: '【Inline & Spill 链式召回】按唯一 ID (BIZ-YYYYMMDD-xx / TASK-xx / REQ-xx / UAT-xx / JOB-xx / ARCHIVE) 按需展开被 Spill 的完整上下文，支持 offset/limit 分页续读并内联下一跳关联指针。',
     permissionTier: 'read-only',
     riskLevel: 'low',

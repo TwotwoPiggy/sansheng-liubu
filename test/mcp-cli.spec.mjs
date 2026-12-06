@@ -50,6 +50,60 @@ describe('DSH + Antigravity 双模兼容测试套件 (MCP Server & CLI)', () => 
     const recallTool = listRes.result.tools.find(t => t.name === 'sansheng_recall');
     assert.strictEqual(recallTool.inputSchema.type, 'object');
     assert.ok(recallTool.inputSchema.required.includes('id'));
+    assert.strictEqual(recallTool.annotations.readOnlyHint, true);
+    assert.strictEqual(recallTool.annotations.destructiveHint, false);
+  });
+
+  it('1b. createMcpServer 支持 --role router|worker 分层裁剪与越权/阻塞守卫 [REQ-01]', async () => {
+    const routerServer = createMcpServer({ cwd: tmpDir, role: 'router' });
+    const workerServer = createMcpServer({ cwd: tmpDir, role: 'worker' });
+
+    const routerTools = (await routerServer.handleMessage({ jsonrpc: '2.0', id: 10, method: 'tools/list' })).result.tools.map(t => t.name);
+    const workerTools = (await workerServer.handleMessage({ jsonrpc: '2.0', id: 11, method: 'tools/list' })).result.tools.map(t => t.name);
+
+    assert.strictEqual(routerTools.length, 9);
+    assert.ok(routerTools.includes('sansheng_dispatch_worker'));
+    assert.ok(!routerTools.includes('sansheng_update'));
+    assert.ok(!routerTools.includes('sansheng_sync_rules'));
+
+    assert.deepStrictEqual(workerTools.sort(), [
+      'sansheng_biz',
+      'sansheng_codebase_map',
+      'sansheng_recall',
+      'sansheng_why',
+    ]);
+
+    // 非法 role 立即阻断
+    assert.throws(() => createMcpServer({ cwd: tmpDir, role: 'invalid-role' }), /无效的 sansheng 角色/);
+
+    // Router 禁止调用阻塞式 sync 工兵
+    const syncBlocked = await routerServer.handleMessage({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: { name: 'sansheng_dispatch_worker', arguments: { action: 'sync', taskTitle: 'block test' } },
+    });
+    assert.strictEqual(syncBlocked.result.isError, true);
+    assert.match(syncBlocked.result.content[0].text, /Router 角色严禁调用阻塞式/);
+
+    // Worker 禁止调用 Router 级看板/验收工具及新建顶层 BIZ
+    const workerCrossCall = await workerServer.handleMessage({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: { name: 'sansheng_uat_gate', arguments: { action: 'list' } },
+    });
+    assert.strictEqual(workerCrossCall.result.isError, true);
+    assert.match(workerCrossCall.result.content[0].text, /禁止调用 "router" 级工具/);
+
+    const workerBizCreate = await workerServer.handleMessage({
+      jsonrpc: '2.0',
+      id: 14,
+      method: 'tools/call',
+      params: { name: 'sansheng_biz', arguments: { action: 'create', title: 'unauth' } },
+    });
+    assert.strictEqual(workerBizCreate.result.isError, true);
+    assert.match(workerBizCreate.result.content[0].text, /禁止调用 sansheng_biz\(action="create"\)/);
   });
 
   it('2. createMcpServer tools/call 可直接执行 sansheng_recall 与 sansheng_task_status', async () => {

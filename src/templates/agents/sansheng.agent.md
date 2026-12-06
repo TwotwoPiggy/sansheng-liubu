@@ -28,7 +28,7 @@ handoffs:
 - 任务看板状态：`sansheng_task_status`（或 `sansheng status`）
 - 门下省反向审计：`sansheng_audit_plan`（或 `sansheng audit-plan`）
 - 链式上下文召回：`sansheng_recall`（或 `sansheng recall <ID> --json`，含 `BIZ-YYYYMMDD-xx`）
-- 异步后台工兵：`sansheng_dispatch_worker`（或 `sansheng worker start|status|stop --json`）
+- 异步后台工兵：`sansheng_dispatch_worker`（或 `sansheng worker start|status|stop --json`；若检测到 SuperAgent Daemon 在线则自动派发隔离 Worktree `Ticket`，离线无感回退本地 `jobs`）
 - UAT 门禁与看板：`sansheng_uat_gate`（或 `sansheng html` / `sansheng uat`）
 - 归档结项：`sansheng_archive`（或 `sansheng archive`）
 - 多 IDE 规则同步：`sansheng_sync_rules`（或 `sansheng sync-rules`）

@@ -6,6 +6,8 @@ import { extractCodebaseMap, queryFocusedMap } from '../../tools/codebase-map.js
 export function createCodebaseMapTool(config) {
   return defineTool({
     name: 'sansheng_codebase_map',
+    role: 'shared',
+    annotations: { readOnlyHint: true, destructiveHint: false },
     description: '扫描当前项目源码并提取 AST 符号骨架地图 (类/接口/方法签名/Props)，Token 压缩率 > 95%，支持双向拓扑与局部焦点切片，用于中书省精准质询与依赖分析。',
     permissionTier: 'workspace-read',
     riskLevel: 'low',
