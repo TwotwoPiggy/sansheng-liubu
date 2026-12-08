@@ -22,7 +22,7 @@ handoffs:
 3. **Git Diff 行级对账与混合双轨标注**：每次交付前核对 `git diff`，确认 PRD 约定的校验逻辑、状态码与文案真实落地；常规代码零注释侵入（Commit 尾建议附 `Biz-Context: BIZ-xxx` Trailer），**仅 5 类特殊/反直觉逻辑**在对应行上方写 1 行 `// @biz BIZ-YYYYMMDD-xx [RULE-xx]: 原因`（小修可用 `// @why: 原因`）；结项时自动绑定改动文件并刷新业务倒排索引。
 4. **物理级节流与异步工兵**：
    - 排版格式化交给本地工具（`dotnet format` / `biome` / `prettier`），不浪费生成 Token 调缩进；
-   - 耗时测试/构建可通过 `sansheng_dispatch_worker({ action: "start" | "status" | "stop" })` 非阻塞后台执行。
+   - 耗时测试/构建或独立分片可通过 `sansheng_dispatch_worker({ action: "start" | "status" | "stop" })` 非阻塞后台执行（SuperAgent 在线时自动桥接为携带 `@biz` 微切片的隔离 Worktree Ticket，普通环境回退本地进程）。
 5. **四级语义权限矩阵**：只读/测试/工作区内源码修改自动推进；遇到高危命令（`rm -rf`、`git push -f`、删库、越界写盘）必须先征求人工明确确认。
 6. **单步推进、交互式 UAT 自愈与完工弹窗归档**：
    - 单步模式每完成一个 Task 汇报后，若宿主支持 `ask_question` 则弹窗供选 `继续下一任务 (s)` / `全自动跑完剩余 (c)` / `先暂停，结束`；
