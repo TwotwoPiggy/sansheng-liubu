@@ -3,9 +3,7 @@ import assert from 'node:assert';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { Shangshu, Menxia, findActiveTaskOrPlanPath, markUATItemPassed } from '../src/index.js';
-import { createTaskStatusTool } from '../src/dsh/tools/status-tool.js';
-import { createArchiveTool } from '../src/dsh/tools/archive-tool.js';
+import { Shangshu, Menxia, findActiveTaskOrPlanPath, markUATItemPassed, createCoreTools } from '../src/index.js';
 
 describe('三省六部任务分片池架构测试套件 (Tasks Sharding & Multi-Task Isolation)', () => {
   it('1. isShardedMode 在无分片目录时返回 false，创建分片后正确识别为 true', () => {
@@ -203,28 +201,22 @@ describe('三省六部任务分片池架构测试套件 (Tasks Sharding & Multi-
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('9. sansheng_task_status 工具能够在分片模式下输出多任务分片 HUD 指标', async () => {
+  it('9. sansheng_task_status 工具能够在分片模式下输出多任务分片指标', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sansheng-shard-'));
     const shangshu = new Shangshu(tmpDir);
 
     shangshu.createTaskSlice({ id: 'TASK-01', title: '用户中心' });
     shangshu.createTaskSlice({ id: 'TASK-02', title: '商品中心' });
 
-    const originalCwd = process.cwd();
     try {
-      process.chdir(tmpDir);
-      const statusTool = createTaskStatusTool();
-      const result = await statusTool.execute();
+      const statusTool = createCoreTools().find(t => t.name === 'sansheng_task_status');
+      const result = await statusTool.execute({ cwd: tmpDir });
 
-      assert.strictEqual(result.exists, true);
-      assert.strictEqual(result.isSharded, true);
-      assert.strictEqual(result.totalTasks, 2);
-      assert.strictEqual(result.completedTasks, 0);
+      assert.strictEqual(result.active, true);
+      assert.strictEqual(result.sharded, true);
+      assert.strictEqual(result.tasks.length, 2);
       assert.strictEqual(result.activeTaskId, 'TASK-01');
-      assert.ok(result.hudSummary.includes('[TASK-01] 用户中心'));
-      assert.ok(result.hudSummary.includes('[TASK-02] 商品中心'));
     } finally {
-      process.chdir(originalCwd);
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
@@ -235,17 +227,14 @@ describe('三省六部任务分片池架构测试套件 (Tasks Sharding & Multi-
 
     shangshu.createTaskSlice({ id: 'TASK-01', title: '结算台' });
 
-    const originalCwd = process.cwd();
     try {
-      process.chdir(tmpDir);
-      const archiveTool = createArchiveTool();
-      const res = await archiveTool.execute({ mode: 'task', taskId: 'TASK-01' });
+      const archiveTool = createCoreTools().find(t => t.name === 'sansheng_archive');
+      const res = await archiveTool.execute({ cwd: tmpDir, mode: 'task', taskId: 'TASK-01' });
 
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.mode, 'task');
       assert.ok(res.message.includes('已成功归档'));
     } finally {
-      process.chdir(originalCwd);
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

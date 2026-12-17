@@ -1,61 +1,41 @@
-import { createCodebaseMapTool } from './tools/map-tool.js';
-import { createTaskStatusTool } from './tools/status-tool.js';
-import { createUatGateTool } from './tools/uat-tool.js';
-import { createArchiveTool } from './tools/archive-tool.js';
-import { createSyncRulesTool } from './tools/sync-rules-tool.js';
-import { createDispatchWorkerTool } from './tools/dispatch-worker-tool.js';
-import { createAuditPlanTool } from './tools/audit-plan-tool.js';
-import { createRecallTool } from './tools/recall-tool.js';
-import { createUpdateTool } from './tools/update-tool.js';
-import { createWhyTool } from './tools/why-tool.js';
-import { createBizTool } from './tools/biz-tool.js';
-import { guardSanshengToolCall, isToolAllowedForRole, normalizeSanshengRole } from './compat.js';
+import { createCoreTools } from '../tools/registry.js';
 
 /**
- * 注册三省六部全量（或按 role 裁剪的）DSH 工具集至 Cordis 上下文
+ * DeepSeek Harness (DSH) / Cordis 极薄适配层（依赖反转）
+ * - 核心逻辑与 MCP 完全不依赖本文件；本文件仅单向遍历核心工具注册表并映射到 Cordis ctx.tools
  */
 export function registerSanshengTools(ctx, config = {}) {
-  if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') {
-    return [];
+  const tools = createCoreTools(config);
+  const registered = [];
+
+  for (const tool of tools) {
+    const dshTool = {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.inputSchema,
+      permissionTier: tool.readOnly ? 'read-only' : 'workspace-write',
+      riskLevel: tool.riskLevel,
+      async execute(args = {}, execCtx = {}) {
+        // 高危操作（如结项归档）接入 Cordis approval 服务确认
+        if (tool.riskLevel === 'high' && ctx?.approval?.request) {
+          const ok = await ctx.approval.request({
+            tool: tool.name,
+            reason: `即将执行三省六部高危写操作: ${tool.name}`,
+            args,
+          });
+          if (ok === false) {
+            return { cancelled: true, message: `用户已取消执行 ${tool.name}` };
+          }
+        }
+        return tool.execute(args, { cwd: args?.cwd || execCtx?.cwd || ctx?.cwd || process.cwd() });
+      },
+    };
+
+    if (ctx?.tools?.register) {
+      ctx.tools.register(dshTool);
+    }
+    registered.push(dshTool);
   }
 
-  const activeRole = normalizeSanshengRole(config?.role || process.env.SANSHENG_ROLE || process.env.SUPERAGENT_ROLE || 'all');
-
-  const allTools = [
-    createCodebaseMapTool(config),
-    createTaskStatusTool(config),
-    createAuditPlanTool(config),
-    createUatGateTool(config),
-    createArchiveTool(config),
-    createSyncRulesTool(config),
-    createDispatchWorkerTool(ctx, config),
-    createRecallTool(config),
-    createUpdateTool(config),
-    createWhyTool(config),
-    createBizTool(config),
-  ];
-
-  const tools = allTools
-    .filter(tool => isToolAllowedForRole(tool, activeRole))
-    .map(tool => {
-      if (activeRole === 'all') return tool;
-      const origExecute = tool.execute;
-      return {
-        ...tool,
-        async execute(args = {}) {
-          const blocked = guardSanshengToolCall(activeRole, tool, args);
-          if (blocked) throw new Error(blocked);
-          const effectiveArgs = (activeRole === 'router' && tool.name === 'sansheng_codebase_map' && args.saveToFile === undefined)
-            ? { ...args, saveToFile: false }
-            : args;
-          return origExecute(effectiveArgs);
-        },
-      };
-    });
-
-  tools.forEach(tool => {
-    ctx.tools.register(tool);
-  });
-
-  return tools;
+  return registered;
 }

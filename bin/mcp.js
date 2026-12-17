@@ -12,10 +12,9 @@ function readArg(flag) {
 }
 const rawCwd = readArg('--cwd');
 const explicitCwd = rawCwd ? path.resolve(rawCwd) : process.cwd();
-const role = readArg('--role');
 
 try {
-  startMcpServer({ cwd: explicitCwd, ...(role ? { role } : {}) });
+  startMcpServer({ cwd: explicitCwd });
 } catch (err) {
   process.stderr.write(`[sansheng-mcp] ${err.message}\n`);
   process.exit(1);

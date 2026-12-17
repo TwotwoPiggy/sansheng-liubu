@@ -1,8 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { YongleBridge } from '../tools/yongle-bridge.js';
 import { parseUATBlocks } from './uat-runner.js';
-import { getFileBizBrief, syncMilestoneToBizContext, loadBizIndex } from './biz-context.js';
 
 /**
  * 尚书省 (Shangshu) - 掌管执行与状态统领 (RUN 与归档阶段)
@@ -31,7 +29,6 @@ export class Shangshu {
     this.sanshengDir = sanshengDir;
     this.tasksDir = path.join(sanshengDir, 'tasks');
     this.activeTaskPointerPath = path.join(sanshengDir, '.active_task');
-    this.yongle = new YongleBridge();
   }
 
   // ==========================================
@@ -393,9 +390,86 @@ ${activeSliceOverview}
   }
 
   /**
+   * 从 Markdown 文本中提取上下文引用 ID（BIZ-xxx / KI-xxx / YONGLE-xxx 及显式 Refs: 行）
+   * @param {string} content
+   * @param {string[]} [extraRefs]
+   * @returns {string[]}
+   */
+  static extractContextRefs(content = '', extraRefs = []) {
+    const refs = new Set();
+    const addRef = (raw) => {
+      const clean = String(raw || '').trim().replace(/^`|`$/g, '');
+      if (clean) refs.add(clean);
+    };
+    (Array.isArray(extraRefs) ? extraRefs : []).forEach(addRef);
+    const text = String(content || '');
+    const idMatches = text.match(/\b(?:BIZ-\d{8}-\d+|KI-[A-Za-z0-9_-]+|YONGLE-[A-Za-z0-9_-]+)\b/gi) || [];
+    idMatches.forEach((id) => addRef(id.toUpperCase()));
+    const explicitLines = text.match(/^(?:>\s*📎\s*)?(?:\*\*)?Refs(?:\*\*)?\s*[:：]\s*(.+)$/gim) || [];
+    for (const line of explicitLines) {
+      const body = line.replace(/^(?:>\s*📎\s*)?(?:\*\*)?Refs(?:\*\*)?\s*[:：]\s*/i, '');
+      body.split(/[,，\s]+/).forEach((tok) => {
+        const cleaned = tok.replace(/^`|`$/g, '').trim();
+        if (cleaned && /^[A-Za-z0-9_-]{3,}$/.test(cleaned)) addRef(cleaned);
+      });
+    }
+    return [...refs];
+  }
+
+  /**
+   * 为归档 Markdown 文件顶部补打轻量 Refs 溯源头（幂等，不重复写入）
+   */
+  static stampArchiveRefs(filePath, refs = []) {
+    if (!filePath || !fs.existsSync(filePath) || !Array.isArray(refs) || refs.length === 0) return false;
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    if (/<!--\s*Refs:/i.test(raw)) return false;
+    const unique = [...new Set(refs.map((r) => String(r || '').trim()).filter(Boolean))];
+    if (unique.length === 0) return false;
+    const header = [
+      `<!-- Refs: ${unique.join(', ')} -->`,
+      `> 📎 **上下文引用 (Refs)**: ${unique.map((r) => `\`${r}\``).join(', ')}`,
+      '',
+    ].join('\n');
+    fs.writeFileSync(filePath, header + raw, 'utf-8');
+    return true;
+  }
+
+  /**
+   * 按 BIZ-ID / KI-ID 反查 .sansheng/archive/ 中曾引用过该上下文的历史归档文件
+   */
+  static findArchivedRefs(cwd = process.cwd(), refId = '') {
+    const needle = String(refId || '').trim().toUpperCase();
+    if (!needle) return [];
+    const archiveDir = path.join(cwd, '.sansheng', 'archive');
+    if (!fs.existsSync(archiveDir)) return [];
+    const matched = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile() && entry.name.endsWith('.md')) {
+          try {
+            const content = fs.readFileSync(full, 'utf-8');
+            const refs = Shangshu.extractContextRefs(content);
+            if (refs.some((r) => r.toUpperCase() === needle)) {
+              matched.push({
+                path: path.relative(cwd, full).replace(/\\/g, '/'),
+                refs,
+              });
+            }
+          } catch (_) {}
+        }
+      }
+    };
+    walk(archiveDir);
+    return matched.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /**
    * 归档单个任务分片
    */
-  archiveTask(taskId) {
+  archiveTask(taskId, options = {}) {
     const taskPath = this.getTaskPath(taskId);
     if (!taskPath || !fs.existsSync(taskPath)) return false;
 
@@ -409,6 +483,9 @@ ${activeSliceOverview}
     const dest = path.join(taskArchiveDir, `${timestamp}-${fileName}`);
 
     fs.copyFileSync(taskPath, dest);
+    const taskContent = fs.readFileSync(dest, 'utf-8');
+    const refs = Shangshu.extractContextRefs(taskContent, options.refs || []);
+    Shangshu.stampArchiveRefs(dest, refs);
     try { fs.unlinkSync(taskPath); } catch (_) {}
 
     // 若归档的是当前活跃任务，清除指针
@@ -476,7 +553,7 @@ ${activeSliceOverview}
   /**
    * 阶段滑动归档 (Phase Roll-over)
    */
-  archivePhase(phaseName = 'current') {
+  archivePhase(phaseName = 'current', options = {}) {
     if (!fs.existsSync(this.archiveDir)) {
       fs.mkdirSync(this.archiveDir, { recursive: true });
     }
@@ -485,8 +562,13 @@ ${activeSliceOverview}
       const timestamp = new Date().toISOString().slice(0, 10);
       const dest = path.join(this.archiveDir, `phase-${phaseName}-${timestamp}.md`);
       fs.copyFileSync(this.taskPath, dest);
+      const content = fs.readFileSync(dest, 'utf-8');
+      const refs = Shangshu.extractContextRefs(content, options.refs || []);
+      Shangshu.stampArchiveRefs(dest, refs);
       console.log(`📁 [尚书省归档] 当前阶段已安全归档至: ${path.relative(this.cwd, dest)}`);
+      return { archivedPath: dest, refs };
     }
+    return { archivedPath: null, refs: [] };
   }
 
   /**
@@ -535,38 +617,25 @@ ${activeSliceOverview}
   }
 
   /**
-   * 触发永乐大典同步 (SPEC §7)
-   */
-  syncToYongle() {
-    console.log(`💡 正在检查《永乐大典》同步环境...`);
-    this.yongle.syncKnowledge();
-  }
-
-  /**
-   * 项目结项全量归档 (Milestone Close) (SPEC §3 完整实现)
-   * 1. 归档当前 TASK.md 与全部分片 tasks/ → archive/
+   * 项目结项全量归档 (Milestone Close)
+   * 1. 归档当前 TASK.md 与全部分片 tasks/ → archive/（并补打 Refs 上下文引用溯源头）
    * 2. 删除活跃 TASK.md 与 tasks/
    * 3. 更新 ROADMAP.md 标记完成
    * 4. 清理临时文件恢复仓库纯净
-   * 5. 触发永乐大典同步
    */
-  closeMilestone() {
-    // 0. 结项前收集活跃任务/看板中的 BIZ-xxx 关联，自动补录改动文件并刷新永久业务索引（绝不清理 .sansheng/context/）
-    const activeBizIds = new Set();
+  closeMilestone(options = {}) {
+    const collectedRefs = new Set(Array.isArray(options.refs) ? options.refs : []);
     try {
       if (fs.existsSync(this.taskPath)) {
         const content = fs.readFileSync(this.taskPath, 'utf-8');
-        (content.match(/BIZ-\d{8}-\d+/gi) || []).forEach(id => activeBizIds.add(id.toUpperCase()));
+        Shangshu.extractContextRefs(content).forEach(r => collectedRefs.add(r));
       }
-      this.listTasks().forEach(t => (t.boundBiz || []).forEach(id => activeBizIds.add(id)));
-      const bizSync = syncMilestoneToBizContext(this.cwd, { bizIds: [...activeBizIds] });
-      if (bizSync && !bizSync.skipped) {
-        console.log(`🧭 [业务溯源同步] 已刷新 .sansheng/context/index.json (档案 ${bizSync.stats?.totalBiz ?? 0} 条 / 锚点 ${bizSync.stats?.totalAnchors ?? 0} 处)。`);
-      }
+      this.listTasks().forEach(t => (t.boundBiz || []).forEach(id => collectedRefs.add(id)));
     } catch (_) {}
 
-    // 1. 归档单看板
-    this.archivePhase('final');
+    // 1. 归档单看板（同步落盘并打标 Refs）
+    const allRefs = [...collectedRefs];
+    this.archivePhase('final', { refs: allRefs });
 
     // 1.1 若存在分片目录，归档所有分片
     if (fs.existsSync(this.tasksDir)) {
@@ -579,7 +648,11 @@ ${activeSliceOverview}
       try {
         const files = fs.readdirSync(this.tasksDir).filter(f => f.endsWith('.md'));
         files.forEach(f => {
-          fs.copyFileSync(path.join(this.tasksDir, f), path.join(milestoneTasksArchive, f));
+          const destFile = path.join(milestoneTasksArchive, f);
+          fs.copyFileSync(path.join(this.tasksDir, f), destFile);
+          const fContent = fs.readFileSync(destFile, 'utf-8');
+          const fRefs = Shangshu.extractContextRefs(fContent, allRefs);
+          Shangshu.stampArchiveRefs(destFile, fRefs);
         });
         fs.rmSync(this.tasksDir, { recursive: true, force: true });
         console.log(`📁 [尚书省归档] 所有分片任务已安全归档至: ${path.relative(this.cwd, milestoneTasksArchive)}`);
@@ -600,10 +673,10 @@ ${activeSliceOverview}
     // 4. 清理临时文件
     this.cleanTemporaryFiles();
 
-    // 5. 触发永乐大典同步
-    this.syncToYongle();
-
     console.log(`🎉 [尚书省结项] 项目开发全链路圆满完成！`);
+    return {
+      refs: allRefs,
+    };
   }
 
   /**
@@ -611,13 +684,10 @@ ${activeSliceOverview}
    * 仅打包当前 Task 关联的 [REQ-xx] 细节与 [RULE-xx] 边界，杜绝上下文污染导致的偷工减料
    */
   buildWorkerSliceContext(task = {}, options = {}) {
-    const { reqs = [], rules = [], targetFiles = [], cwd = this.cwd } = options;
+    const { reqs = [], rules = [] } = options;
     const taskId = task?.id || '当前指定任务';
     const taskTitle = task?.title || (typeof task === 'string' ? task : '未定义任务描述');
     const boundReqs = Array.isArray(task?.boundReqs) ? task.boundReqs.map(r => r.toUpperCase()) : [];
-    const filesToInspect = Array.isArray(targetFiles) && targetFiles.length > 0
-      ? targetFiles
-      : (Array.isArray(task?.targetFiles) ? task.targetFiles : (Array.isArray(task?.files) ? task.files : []));
 
     // 过滤与当前任务严格相关的 REQ 条目
     const relevantReqs = (Array.isArray(reqs) ? reqs : []).filter(r => {
@@ -653,25 +723,6 @@ ${activeSliceOverview}
       ruleSection = `- **[RULE-01]** 严禁破坏现有业务单测，外部输入必须执行严格防御校验。`;
     }
 
-    // 自动为待改文件注入业务背景与特殊逻辑红线（无记录时 0 字符追加，受 Token 硬预算约束）
-    let bizGuardSection = '';
-    if (filesToInspect.length > 0 && cwd) {
-      const bizIndex = loadBizIndex(cwd);
-      const briefs = [];
-      const perFileBudget = Math.max(120, Math.floor((options.bizBudgetTokens || 300) / Math.min(filesToInspect.length, 3)));
-      for (const f of filesToInspect.slice(0, 5)) {
-        const brief = getFileBizBrief(cwd, f, {
-          index: bizIndex,
-          maxTokens: perFileBudget,
-          heading: `##### 📄 \`${f}\` 业务红线`,
-        });
-        if (brief) briefs.push(brief);
-      }
-      if (briefs.length > 0) {
-        bizGuardSection = `\n#### 🧭 目标文件历史业务背景与特殊逻辑红线 (改前必读):\n${briefs.join('\n\n')}\n`;
-      }
-    }
-
     return `### 🎯 尚书省工兵当前专属任务切片 (Task Context Slice)
 * **当前执行任务**：\`${taskId}: ${taskTitle}\`
 
@@ -680,12 +731,11 @@ ${reqSection}
 
 #### ⚠️ 适用的业务边界与铁律契约:
 ${ruleSection}
-${bizGuardSection}
+
 #### 🛡️ 工兵特战执行守则:
 1. **测试断言守门**：先为上述需求细节编写/确认自动化测试用例，全绿前严禁声称完成。
 2. **零副作用控制**：仅修改当前任务直接相关的最小文件集，严禁越界扩散改动。
-3. **Diff 行级落地**：提交前必须自检 Git Diff，确保 PRD 约定的边界与异常在代码中有具体语句落实，严禁伪实现。
-4. **特殊逻辑红线保护**：严禁擅自删除或绕过带 \`@biz\`/\`@why\` 锚点的特殊逻辑；新增反直觉特殊处理（特例豁免/历史兼容/防并发/魔数阈值）时必须在对应行上方标注 1 行 \`// @biz <BIZ-ID>: 原因\`（常规代码零注释侵入）。`;
+3. **Diff 行级落地**：提交前必须自检 Git Diff，确保 PRD 约定的边界与异常在代码中有具体语句落实，严禁伪实现。`;
   }
 
   /**

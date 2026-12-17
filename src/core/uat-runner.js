@@ -1,9 +1,67 @@
 import readline from 'readline';
 import fs from 'fs';
 import path from 'path';
-import { YongleBridge } from '../tools/yongle-bridge.js';
-import { findActiveTaskOrPlanPath } from './uat-html-compiler.js';
-import { IM_MAX_WORDS, countImWords, fitImWords } from './zhongshu.js';
+
+/**
+ * 智能探测当前工作区中活跃的 TASK.md 或 test-plan.md
+ * @param {string} cwd 目标目录
+ * @param {string} [explicitPath] 显式指定路径
+ * @returns {string|null}
+ */
+export function findActiveTaskOrPlanPath(cwd = process.cwd(), explicitPath = null) {
+  if (explicitPath) {
+    const candidate = path.isAbsolute(explicitPath) ? explicitPath : path.join(cwd, explicitPath);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+    // 快捷支持 taskId 传参 (如 TASK-01 或 TASK-01.md)
+    const cleanId = String(explicitPath).trim().replace(/^\[|\]$/g, '');
+    const shardDirect = path.join(cwd, '.sansheng', 'tasks', cleanId.endsWith('.md') ? cleanId : `${cleanId}.md`);
+    if (fs.existsSync(shardDirect)) {
+      return shardDirect;
+    }
+    const tasksDir = path.join(cwd, '.sansheng', 'tasks');
+    if (fs.existsSync(tasksDir)) {
+      try {
+        const files = fs.readdirSync(tasksDir).filter(f => f.endsWith('.md'));
+        const matched = files.find(f => f.toLowerCase().startsWith(cleanId.toLowerCase()));
+        if (matched) return path.join(tasksDir, matched);
+      } catch (_) {}
+    }
+  }
+
+  const candidates = [
+    // 1. .sansheng/ 下的 TASK / task / test-plan
+    path.join(cwd, '.sansheng', 'TASK.md'),
+    path.join(cwd, '.sansheng', 'task.md'),
+    path.join(cwd, '.sansheng', 'Task.md'),
+    path.join(cwd, '.sansheng', 'test-plan.md'),
+    path.join(cwd, '.sansheng', 'TEST-PLAN.md'),
+    path.join(cwd, '.sansheng', 'TEST_PLAN.md'),
+
+    // 2. 根目录下的常见任务与测试计划
+    path.join(cwd, 'TASK.md'),
+    path.join(cwd, 'task.md'),
+    path.join(cwd, 'Task.md'),
+    path.join(cwd, 'test-plan.md'),
+    path.join(cwd, 'TEST-PLAN.md'),
+    path.join(cwd, 'TEST_PLAN.md'),
+    path.join(cwd, 'test_plan.md'),
+    path.join(cwd, 'testplan.md'),
+
+    // 3. 子目录下的测试或任务文件
+    path.join(cwd, '.tasks', 'TASK.md'),
+    path.join(cwd, '.tasks', 'task.md'),
+    path.join(cwd, 'test', 'test-plan.md'),
+    path.join(cwd, 'test', 'TASK.md'),
+    path.join(cwd, 'test', 'task.md'),
+    path.join(cwd, 'docs', 'test-plan.md'),
+    path.join(cwd, 'docs', 'TASK.md'),
+    path.join(cwd, 'docs', 'task.md'),
+  ];
+
+  return candidates.find(p => fs.existsSync(p)) || null;
+}
 
 /**
  * 交互式单项 UAT 验收断言引擎 (Interactive UAT Gating Loop)
@@ -37,9 +95,6 @@ export async function runInteractiveUAT(options = {}) {
     output: process.stdout
   });
 
-  const yongle = new YongleBridge();
-  let hadFixes = false;
-
   console.log(`\n🎯 【交互式单项 UAT 验收模式启动】(待验收: ${pendingItems.length} 项 | 输入 q/exit 可随时安全退出)\n`);
 
   for (let i = 0; i < pendingItems.length; i++) {
@@ -63,13 +118,10 @@ export async function runInteractiveUAT(options = {}) {
         console.log(`✅ 验收通过！已打勾回写至 TASK.md。`);
         itemPassed = true;
 
-        // 1. 实时持久化回写 TASK.md 状态 (SPEC §6: 文件即协议)
+        // 实时持久化回写 TASK.md 状态 (SPEC §6: 文件即协议)
         markUATItemPassed(taskPath, item.rawHeaderLine);
-
-        // 2. SPEC §6: 经历过修复的验收项，通过后自动触发永乐大典复盘归档
         if (wasFixed) {
-          hadFixes = true;
-          await yongle.postmortem({ title: `UAT 修复经验: [${item.id}] ${item.title.slice(0, 50)}` });
+          console.log(`💡 提示：此项经过修复，可在对话中顺手调用 yongle-postmortem 沉淀排障经验。`);
         }
       } else {
         wasFixed = true;
@@ -232,60 +284,4 @@ function askQuestion(rl, promptText) {
       resolve(ans);
     });
   });
-}
-
-/**
- * 多信道自适应渲染 UAT 待验收卡片（支持 IDE 四要素详单与 SuperAgent IM <=100 词短卡）
- */
-export function renderUATChannelSummary(items = [], options = {}) {
-  const pending = (Array.isArray(items) ? items : []).filter(item => !item.passed);
-  const rawChannel = String(options.channel || process.env.SUPERAGENT_CHANNEL || 'ide').trim().toLowerCase();
-  const isImCompact = rawChannel === 'im-compact' || rawChannel === 'feishu' || rawChannel === 'im';
-
-  const fullLines = pending.map((p, idx) => {
-    const parts = [`### [${idx + 1}/${pending.length}] [${p.id}] ${p.title}`];
-    if (p.trace) parts.push(`- **需求溯源**: ${p.trace}`);
-    if (p.preconditions) parts.push(`- **前置与数据**: ${p.preconditions}`);
-    if (p.steps) parts.push(`- **操作步骤**: ${p.steps}`);
-    if (p.expected) parts.push(`- **PRD预期对照**: ${p.expected}`);
-    return parts.join('\n');
-  });
-  const fullMarkdown = fullLines.join('\n\n') || '当前所有 UAT 验收项已通过。';
-
-  if (!isImCompact) {
-    return {
-      channel: 'ide',
-      text: fullMarkdown,
-      wordCount: countImWords(fullMarkdown),
-      spilledPath: null,
-    };
-  }
-
-  let spilledPath = null;
-  if (options.cwd && pending.length > 0) {
-    const sanshengDir = path.join(options.cwd, '.sansheng');
-    fs.mkdirSync(sanshengDir, { recursive: true });
-    const abs = path.join(sanshengDir, 'uat-card.md');
-    fs.writeFileSync(abs, `# UAT 待验收四要素详单\n\n${fullMarkdown}\n`, 'utf-8');
-    spilledPath = '.sansheng/uat-card.md';
-  }
-
-  if (pending.length === 0) {
-    const doneMsg = 'UAT 全部验收通过，可回复 archive 归档。';
-    return { channel: 'im-compact', text: doneMsg, wordCount: countImWords(doneMsg), spilledPath };
-  }
-
-  const maxWords = Math.min(IM_MAX_WORDS, Math.max(20, options.maxWords ?? IM_MAX_WORDS));
-  const first = pending[0];
-  const shortExpected = String(first.expected || first.title || '').trim().slice(0, 28);
-  const extraHint = pending.length > 1 ? ` (余${pending.length - 1}项见 ${first.id})` : '';
-  const rawCompact = `UAT待验 [${first.id}] ${first.title.slice(0, 18)}: ${shortExpected}${extraHint}。回复 1通过 / 2+偏差`;
-  const fitted = fitImWords(rawCompact, maxWords);
-
-  return {
-    channel: 'im-compact',
-    text: fitted,
-    wordCount: countImWords(fitted),
-    spilledPath,
-  };
 }
